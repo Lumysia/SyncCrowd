@@ -1,40 +1,51 @@
-// For format details, see https://aka.ms/devcontainer.json. For config options, see the
-// README at: https://github.com/devcontainers/templates/tree/main/src/go-postgres
 {
 	"name": "SyncCrowd",
 	"dockerComposeFile": "docker-compose.yml",
 	"service": "app",
 	"workspaceFolder": "/workspaces/${localWorkspaceFolderBasename}",
-	"features": {
-		"ghcr.io/dhoeric/features/act:1": {}
-	},
-
-	// Features to add to the dev container. More info: https://containers.dev/features.
-	// "features": {},
-
-	// Configure tool-specific properties.
-	// "customizations": {},
-
-	// Use 'forwardPorts' to make a list of ports inside the container available locally.
+	"shutdownAction": "stopCompose",
+	"remoteUser": "vscode",
 	"forwardPorts": [
 		8080,
-		3000
+		8081,
+		8082,
+		5432
 	],
+	"portsAttributes": {
+		"8080": {
+			"label": "SyncCrowd gateway"
+		},
+		"8081": {
+			"label": "SyncCrowd task-service"
+		},
+		"8082": {
+			"label": "SyncCrowd worker-service"
+		},
+		"5432": {
+			"label": "PostgreSQL"
+		}
+	},
 	"customizations": {
 		"vscode": {
 			"extensions": [
+				"golang.go",
 				"formulahendry.code-runner",
 				"donjayamanne.githistory",
 				"MermaidChart.vscode-mermaid-chart",
 				"esbenp.prettier-vscode",
 				"RooVeterinaryInc.roo-cline"
-			]
+			],
+			"settings": {
+				"go.toolsManagement.checkForUpdates": "local",
+				"go.useLanguageServer": true,
+				"go.testEnvVars": {
+					"GOMODCACHE": "/workspaces/${localWorkspaceFolderBasename}/.gomodcache",
+					"GOCACHE": "/workspaces/${localWorkspaceFolderBasename}/.gocache",
+					"GOPATH": "/workspaces/${localWorkspaceFolderBasename}/.gopath",
+					"GOSUMDB": "off"
+				}
+			}
 		}
 	},
-
-	// Use 'postCreateCommand' to run commands after the container is created.
-	// "postCreateCommand": "go mod download"
-
-	// Uncomment to connect as root instead. More info: https://aka.ms/dev-containers-non-root.
-	// "remoteUser": "root"
+	"postCreateCommand": "mkdir -p .gomodcache .gocache .gopath && GOMODCACHE=/workspaces/${localWorkspaceFolderBasename}/.gomodcache GOCACHE=/workspaces/${localWorkspaceFolderBasename}/.gocache GOPATH=/workspaces/${localWorkspaceFolderBasename}/.gopath GOSUMDB=off go mod download"
 }
