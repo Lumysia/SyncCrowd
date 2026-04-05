@@ -1,48 +1,41 @@
 services:
   app:
-    build: 
+    build:
       context: .
       dockerfile: Dockerfile
-    env_file:
-        - .env
     volumes:
       - ..:/workspaces/SyncCrowd:cached
+    environment:
+      DATABASE_URL: postgres://syncrowd:syncrowd@db:5432/syncrowd?sslmode=disable
+      JWT_SECRET: syncrowd-development-secret
+      SERVICE_SHARED_SECRET: syncrowd-internal-secret
+      TASK_SERVICE_URL: http://localhost:8081
+      WORKER_SERVICE_URL: http://localhost:8082
+      GOMODCACHE: /workspaces/SyncCrowd/.gomodcache
+      GOCACHE: /workspaces/SyncCrowd/.gocache
+      GOPATH: /workspaces/SyncCrowd/.gopath
+      GOSUMDB: off
     command: sleep infinity
+    depends_on:
+      db:
+        condition: service_healthy
 
   db:
-    image: postgres:17-alpine
+    image: postgres:17
     restart: unless-stopped
     volumes:
       - postgres-data:/var/lib/postgresql/data
-    env_file:
-      - .env
-
-  redis:
-    image: redis:alpine
-    restart: unless-stopped
-    volumes:
-      - redis-data:/data
-    command: redis-server --appendonly yes
-
-  prometheus:
-    image: prom/prometheus:latest
-    restart: unless-stopped
-    volumes:
-      - prometheus-data:/prometheus
-
-  grafana:
-    image: grafana/grafana:latest
-    restart: unless-stopped
-    ports:
-      - "3000:3000"
-    volumes:
-      - grafana-data:/var/lib/grafana
     environment:
-      - GF_SECURITY_ADMIN_USER=admin
-      - GF_SECURITY_ADMIN_PASSWORD=admin
+      POSTGRES_DB: syncrowd
+      POSTGRES_USER: syncrowd
+      POSTGRES_PASSWORD: syncrowd
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U syncrowd -d syncrowd"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
 volumes:
   postgres-data:
-  redis-data:
-  prometheus-data:
-  grafana-data:
