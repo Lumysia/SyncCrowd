@@ -26,6 +26,8 @@ services:
       SERVICE_SHARED_SECRET: syncrowd-internal-secret
       TOKEN_TTL: 24h
       CLAIM_LEASE_DURATION: 30s
+    ports:
+      - "8081:8081"
     depends_on:
       postgres:
         condition: service_healthy
@@ -44,6 +46,8 @@ services:
       TASK_SERVICE_URL: http://task-service:8081
       CLAIM_LEASE_DURATION: 30s
       HTTP_CLIENT_TIMEOUT: 5s
+    ports:
+      - "8082:8082"
     depends_on:
       postgres:
         condition: service_healthy

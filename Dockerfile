@@ -1,4 +1,4 @@
-FROM golang:1.22 AS builder
+FROM golang:1.24 AS builder
 
 ARG SERVICE_NAME
 WORKDIR /src
@@ -13,4 +13,3 @@ FROM gcr.io/distroless/base-debian12
 
 COPY --from=builder /out/service /service
 ENTRYPOINT ["/service"]
-

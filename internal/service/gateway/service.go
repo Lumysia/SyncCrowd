@@ -75,9 +75,10 @@ func (service *Service) Routes() http.Handler {
 	mux.Handle("GET /v1/tasks/mine", service.requireRole(model.RoleRequester, http.HandlerFunc(service.handleListRequesterTasks)))
 	mux.Handle("POST /v1/tasks/", service.requireRole(model.RoleRequester, http.HandlerFunc(service.handleTaskReview)))
 	mux.Handle("GET /v1/worker/tasks/open", service.requireRole(model.RoleWorker, http.HandlerFunc(service.handleListOpenTasks)))
+	mux.Handle("GET /v1/worker/tasks/mine", service.requireRole(model.RoleWorker, http.HandlerFunc(service.handleListMyTasks)))
 	mux.Handle("POST /v1/worker/heartbeat", service.requireRole(model.RoleWorker, http.HandlerFunc(service.handleWorkerHeartbeat)))
 	mux.Handle("POST /v1/worker/tasks/", service.requireRole(model.RoleWorker, http.HandlerFunc(service.handleWorkerTaskAction)))
-	return service.loggingMiddleware(service.metrics.Middleware(mux))
+	return httpx.CORSMiddleware(service.loggingMiddleware(service.metrics.Middleware(mux)))
 }
 
 func (service *Service) handleHealth(writer http.ResponseWriter, request *http.Request) {
@@ -189,6 +190,16 @@ func (service *Service) handleTaskReview(writer http.ResponseWriter, request *ht
 func (service *Service) handleListOpenTasks(writer http.ResponseWriter, request *http.Request) {
 	user, _ := httpx.UserFromContext(request.Context())
 	response, err := service.forwardJSON(request.Context(), service.config.WorkerServiceURL+"/internal/worker/tasks/open", http.MethodGet, nil, user)
+	if err != nil {
+		httpx.WriteError(writer, http.StatusServiceUnavailable, err.Error())
+		return
+	}
+	writeForwardedResponse(writer, response)
+}
+
+func (service *Service) handleListMyTasks(writer http.ResponseWriter, request *http.Request) {
+	user, _ := httpx.UserFromContext(request.Context())
+	response, err := service.forwardJSON(request.Context(), service.config.WorkerServiceURL+"/internal/worker/tasks/mine", http.MethodGet, nil, user)
 	if err != nil {
 		httpx.WriteError(writer, http.StatusServiceUnavailable, err.Error())
 		return
@@ -379,6 +390,9 @@ func writeForwardedResponse(writer http.ResponseWriter, response *http.Response)
 	defer response.Body.Close()
 	body, _ := io.ReadAll(response.Body)
 	for key, values := range response.Header {
+		if strings.HasPrefix(strings.ToLower(key), "access-control-") {
+			continue
+		}
 		for _, value := range values {
 			writer.Header().Add(key, value)
 		}

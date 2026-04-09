@@ -48,8 +48,9 @@ func (service *Service) Routes() http.Handler {
 	mux.Handle("GET /debug/metrics", service.metrics.Handler(nil))
 	mux.Handle("POST /internal/worker/heartbeat", service.requireInternal(http.HandlerFunc(service.handleHeartbeat)))
 	mux.Handle("GET /internal/worker/tasks/open", service.requireInternal(http.HandlerFunc(service.handleListOpenTasks)))
+	mux.Handle("GET /internal/worker/tasks/mine", service.requireInternal(http.HandlerFunc(service.handleListMyTasks)))
 	mux.Handle("POST /internal/worker/tasks/", service.requireInternal(http.HandlerFunc(service.handleTaskAction)))
-	return service.loggingMiddleware(service.metrics.Middleware(mux))
+	return httpx.CORSMiddleware(service.loggingMiddleware(service.metrics.Middleware(mux)))
 }
 
 func (service *Service) handleHealth(writer http.ResponseWriter, request *http.Request) {
@@ -76,6 +77,20 @@ func (service *Service) handleHeartbeat(writer http.ResponseWriter, request *htt
 
 func (service *Service) handleListOpenTasks(writer http.ResponseWriter, request *http.Request) {
 	response, err := service.forwardTaskRequest(request.Context(), http.MethodGet, "/internal/tasks/open", nil, request)
+	if err != nil {
+		httpx.WriteError(writer, http.StatusServiceUnavailable, err.Error())
+		return
+	}
+	writeForwardedResponse(writer, response)
+}
+
+func (service *Service) handleListMyTasks(writer http.ResponseWriter, request *http.Request) {
+	workerID := request.Header.Get(httpx.HeaderUserID)
+	if workerID == "" {
+		httpx.WriteError(writer, http.StatusBadRequest, "missing worker identity")
+		return
+	}
+	response, err := service.forwardTaskRequest(request.Context(), http.MethodGet, "/internal/workers/"+workerID+"/tasks", nil, request)
 	if err != nil {
 		httpx.WriteError(writer, http.StatusServiceUnavailable, err.Error())
 		return
@@ -183,6 +198,9 @@ func writeForwardedResponse(writer http.ResponseWriter, response *http.Response)
 	defer response.Body.Close()
 	body, _ := io.ReadAll(response.Body)
 	for key, values := range response.Header {
+		if strings.HasPrefix(strings.ToLower(key), "access-control-") {
+			continue
+		}
 		for _, value := range values {
 			writer.Header().Add(key, value)
 		}

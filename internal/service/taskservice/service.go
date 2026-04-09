@@ -49,8 +49,9 @@ func (service *Service) Routes() http.Handler {
 	mux.Handle("POST /internal/tasks", service.requireInternal(http.HandlerFunc(service.handleCreateTask)))
 	mux.Handle("GET /internal/requesters/", service.requireInternal(http.HandlerFunc(service.handleListRequesterTasks)))
 	mux.Handle("GET /internal/tasks/open", service.requireInternal(http.HandlerFunc(service.handleListOpenTasks)))
+	mux.Handle("GET /internal/workers/", service.requireInternal(http.HandlerFunc(service.handleListWorkerTasks)))
 	mux.Handle("POST /internal/tasks/", service.requireInternal(http.HandlerFunc(service.handleTaskAction)))
-	return service.loggingMiddleware(service.metrics.Middleware(mux))
+	return httpx.CORSMiddleware(service.loggingMiddleware(service.metrics.Middleware(mux)))
 }
 
 func (service *Service) handleHealth(writer http.ResponseWriter, request *http.Request) {
@@ -99,6 +100,20 @@ func (service *Service) handleListRequesterTasks(writer http.ResponseWriter, req
 
 func (service *Service) handleListOpenTasks(writer http.ResponseWriter, request *http.Request) {
 	tasks, err := service.store.ListOpenTasks(request.Context())
+	if err != nil {
+		httpx.WriteError(writer, http.StatusServiceUnavailable, "database unavailable")
+		return
+	}
+	httpx.WriteJSON(writer, http.StatusOK, map[string]any{"tasks": tasks})
+}
+
+func (service *Service) handleListWorkerTasks(writer http.ResponseWriter, request *http.Request) {
+	workerID, segment, ok := workerPathInfo(request.URL.Path)
+	if !ok || segment != "tasks" || workerID != request.Header.Get(httpx.HeaderUserID) {
+		http.NotFound(writer, request)
+		return
+	}
+	tasks, err := service.store.ListWorkerTasks(request.Context(), workerID)
 	if err != nil {
 		httpx.WriteError(writer, http.StatusServiceUnavailable, "database unavailable")
 		return
@@ -231,6 +246,15 @@ func requesterPathInfo(path string) (string, string, bool) {
 
 func taskPathInfo(path string) (string, string, bool) {
 	trimmed := strings.TrimPrefix(path, "/internal/tasks/")
+	parts := strings.Split(strings.Trim(trimmed, "/"), "/")
+	if len(parts) != 2 {
+		return "", "", false
+	}
+	return parts[0], parts[1], true
+}
+
+func workerPathInfo(path string) (string, string, bool) {
+	trimmed := strings.TrimPrefix(path, "/internal/workers/")
 	parts := strings.Split(strings.Trim(trimmed, "/"), "/")
 	if len(parts) != 2 {
 		return "", "", false

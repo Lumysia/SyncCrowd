@@ -130,6 +130,20 @@ func (store *Store) ListOpenTasks(ctx context.Context) ([]model.Task, error) {
 	return scanTasks(rows)
 }
 
+func (store *Store) ListWorkerTasks(ctx context.Context, workerID string) ([]model.Task, error) {
+	rows, err := store.pool.Query(ctx, `
+		SELECT id, requester_id, claimed_by, title, payload, result_text, status, claim_deadline, created_at, updated_at, submitted_at, reviewed_at
+		FROM tasks
+		WHERE claimed_by = $1
+		ORDER BY updated_at DESC
+	`, workerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanTasks(rows)
+}
+
 func (store *Store) ClaimTask(ctx context.Context, taskID string, workerID string, leaseDuration time.Duration) (model.Task, error) {
 	row := store.pool.QueryRow(ctx, `
 		UPDATE tasks
