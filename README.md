@@ -1,30 +1,51 @@
 # SyncCrowd
 
-SyncCrowd is a simplified distributed crowdsourcing MVP designed for a distributed systems course demo. The system runs as multiple independent Go services communicating over HTTP with PostgreSQL as durable state.
+SyncCrowd is a distributed crowdsourcing task platform built with Go. Multiple independent services coordinate over HTTP with PostgreSQL as shared durable state.
 
-## A+-Readiness Documentation
+Requesters publish tasks. Workers claim and complete them. The system ensures that concurrent claims are resolved safely, failed workers do not leave tasks stuck, and all behavior is observable.
 
-- [`docs/architecture.md`](docs/architecture.md): project-specific architecture, communication paths, trust boundaries, concurrency model, and failure boundaries
-- [`docs/runbook.md`](docs/runbook.md): deployment/runbook guidance plus failure-demo steps
-- [`docs/evaluation.md`](docs/evaluation.md): measurable evaluation criteria and evidence plan tied to code and tests
-- [`docs/evidence-artifacts.md`](docs/evidence-artifacts.md): committed request/response transcripts, representative log lines, `/debug/metrics` snapshots, and explicit rubric tie-ins
+## Architecture
 
-## Components
+The system consists of five components:
 
-- [`gateway`](cmd/gateway/main.go): public API, authentication, role enforcement, request forwarding
-- [`task-service`](cmd/task-service/main.go): requester task lifecycle, atomic claiming, result review
-- [`worker-service`](cmd/worker-service/main.go): worker heartbeats, task browsing, claim and submit forwarding
-- [`reaper`](cmd/reaper/main.go): background lease expiry and task release
-- [`postgres`](docker-compose.yml): durable shared state
+| Component | Role | Port |
+|---|---|---|
+| **Gateway** | Public API, authentication, authorization, request forwarding | 8080 |
+| **Task Service** | Task lifecycle: create, claim, submit, review | 8081 |
+| **Worker Service** | Worker-facing operations: heartbeat, task browsing, claim/submit forwarding | 8082 |
+| **Reaper** | Background process that recovers expired task leases | — |
+| **PostgreSQL** | Shared durable state for users, tasks, and leases | 5432 |
 
-## Core Behaviors
+### Communication Flow
 
-- Requesters can register, log in, create tasks, and approve or reject results.
-- Workers can register, log in, send heartbeats, view open tasks, claim work, and submit results.
-- Atomic claiming is enforced in PostgreSQL with a single conditional update so two workers cannot claim the same task.
-- Expired worker leases are released by the reaper and can be reassigned.
-- Validation rejects malformed input and unauthorized role usage.
-- All services expose JSON structured logs, [`/healthz`](cmd/gateway/main.go), and lightweight debug metrics at [`/debug/metrics`](internal/service/gateway/service.go:64).
+```
+Client → Gateway → Task Service
+                 → Worker Service → Task Service
+Reaper → PostgreSQL (direct)
+```
+
+All external requests enter through the gateway. Internal services communicate over HTTP with identity propagation (`X-User-ID`, `X-User-Role`, `X-Request-ID`) and a shared service secret (`X-Service-Secret`).
+
+## Key Features
+
+### Concurrency-Safe Task Claiming
+
+Multiple workers can attempt to claim the same task simultaneously. Correctness is enforced in PostgreSQL using a conditional `UPDATE` — only tasks in `open` status can transition to `claimed`. Competing requests receive `409 Conflict`.
+
+### Lease-Based Failure Recovery
+
+When a worker claims a task, a lease deadline is set. Workers extend the lease by sending periodic heartbeats. If a worker disappears and the lease expires, the reaper automatically reopens the task for reassignment.
+
+### Role-Based Access Control
+
+Tokens contain user identity and role. The gateway enforces role checks before forwarding requests, and downstream services re-verify roles as a defense-in-depth measure.
+
+### Observability
+
+- Structured JSON logs with request ID, method, path, status, and duration
+- Request ID propagation across all service hops
+- Per-service `/healthz` and `/debug/metrics` endpoints
+- Live database state snapshot via the task-service metrics endpoint
 
 ## Quick Start
 
@@ -32,176 +53,83 @@ SyncCrowd is a simplified distributed crowdsourcing MVP designed for a distribut
 docker compose up --build
 ```
 
-The public API is exposed through [`gateway`](cmd/gateway/main.go) on `http://localhost:8080`.
+The gateway is available at `http://localhost:8080`.
 
-Useful observability endpoints for demos:
+A browser-based demo frontend is included at `frontend/index.html` — open it directly in a browser to interact with the running system.
 
-```bash
-curl -s http://localhost:8080/debug/metrics | jq
-curl -s http://localhost:8081/debug/metrics | jq
-curl -s http://localhost:8082/debug/metrics | jq
+## Task Lifecycle
+
+1. Requester registers and creates a task → status: `open`
+2. Worker registers, browses open tasks, and claims one → status: `claimed`
+3. Worker sends heartbeats to maintain the lease
+4. Worker submits a result → status: `submitted`
+5. Requester approves or rejects → status: `approved` or `rejected`
+6. If the worker disappears, the reaper resets the task → status: `open`
+
+## API Overview
+
+### Public Endpoints (Gateway :8080)
+
+| Method | Path | Role | Description |
+|---|---|---|---|
+| POST | `/v1/requesters/register` | — | Register a requester |
+| POST | `/v1/workers/register` | — | Register a worker |
+| POST | `/v1/requesters/login` | — | Login as requester |
+| POST | `/v1/workers/login` | — | Login as worker |
+| POST | `/v1/tasks` | requester | Create a task |
+| GET | `/v1/tasks/mine` | requester | List my tasks |
+| POST | `/v1/tasks/{id}/approve` | requester | Approve a submitted task |
+| POST | `/v1/tasks/{id}/reject` | requester | Reject a submitted task |
+| GET | `/v1/worker/tasks/open` | worker | List open tasks |
+| GET | `/v1/worker/tasks/mine` | worker | List my claimed/submitted tasks |
+| POST | `/v1/worker/tasks/{id}/claim` | worker | Claim a task |
+| POST | `/v1/worker/tasks/{id}/submit` | worker | Submit a result |
+| POST | `/v1/worker/heartbeat` | worker | Send heartbeat |
+
+### Observability Endpoints (All Services)
+
+| Method | Path | Description |
+|---|---|---|
+| GET | `/healthz` | Health check |
+| GET | `/debug/metrics` | Request counts, route usage, status codes, uptime |
+
+## Technology Stack
+
+- **Language**: Go
+- **Database**: PostgreSQL 17
+- **Containerization**: Docker Compose
+- **Authentication**: Custom HMAC-SHA256 signed tokens
+- **Password Hashing**: bcrypt (cost 12)
+
+## Project Structure
+
+```
+cmd/
+  gateway/          Public API gateway
+  task-service/     Task lifecycle service
+  worker-service/   Worker-facing service
+  reaper/           Lease recovery background process
+internal/
+  model/            Domain types (User, Task, Session)
+  platform/
+    auth/           Token generation and password hashing
+    config/         Environment-based configuration
+    database/       PostgreSQL connection and migrations
+    httpx/          HTTP helpers, CORS, request ID propagation
+    logging/        Structured JSON logger
+    observability/  In-memory metrics collector
+    server/         Graceful HTTP server
+  service/
+    gateway/        Gateway handlers and middleware
+    taskservice/    Task-service handlers
+    workerservice/  Worker-service handlers
+  store/            Database access layer
+frontend/
+  index.html        Browser-based demo UI
+migrations/
+  001_init.sql      Database schema
 ```
 
-## Example Flow
+## License
 
-Register requester:
-
-```bash
-curl -s http://localhost:8080/v1/requesters/register \
-  -H 'Content-Type: application/json' \
-  -d '{"email":"requester@example.com","password":"Password123!"}'
-```
-
-Register worker:
-
-```bash
-curl -s http://localhost:8080/v1/workers/register \
-  -H 'Content-Type: application/json' \
-  -d '{"email":"worker@example.com","password":"Password123!"}'
-```
-
-Create task with requester token:
-
-```bash
-curl -s http://localhost:8080/v1/tasks \
-  -H 'Authorization: Bearer REQUESTER_TOKEN' \
-  -H 'Content-Type: application/json' \
-  -d '{"title":"Label image","payload":"cat-or-dog"}'
-```
-
-Worker heartbeat:
-
-```bash
-curl -s http://localhost:8080/v1/worker/heartbeat \
-  -H 'Authorization: Bearer WORKER_TOKEN' \
-  -H 'Content-Type: application/json' \
-  -d '{}'
-```
-
-Claim task:
-
-```bash
-curl -s -X POST http://localhost:8080/v1/worker/tasks/TASK_ID/claim \
-  -H 'Authorization: Bearer WORKER_TOKEN'
-```
-
-## Local Development
-
-Run PostgreSQL only:
-
-```bash
-docker compose up postgres -d
-```
-
-Run tests:
-
-```bash
-go test ./...
-```
-
-Run a single service locally:
-
-```bash
-DATABASE_URL=postgres://syncrowd:syncrowd@localhost:5432/syncrowd?sslmode=disable \
-JWT_SECRET=syncrowd-development-secret \
-SERVICE_SHARED_SECRET=syncrowd-internal-secret \
-TASK_SERVICE_URL=http://localhost:8081 \
-WORKER_SERVICE_URL=http://localhost:8082 \
-HTTP_ADDR=:8080 \
-go run ./cmd/gateway
-```
-
-Equivalent commands exist for [`task-service`](cmd/task-service/main.go), [`worker-service`](cmd/worker-service/main.go), and [`reaper`](cmd/reaper/main.go).
-
-## Devcontainer Quickstart Demo
-
-1. Open the repository in VS Code and choose **Reopen in Container**.
-2. Wait for the [`postCreateCommand`](.devcontainer/devcontainer.json) to finish downloading Go modules into workspace-local caches.
-
-3. In four terminals inside the container, run the services:
-
-```bash
-HTTP_ADDR=:8081 SERVICE_NAME=task-service go run ./cmd/task-service
-```
-
-```bash
-HTTP_ADDR=:8082 SERVICE_NAME=worker-service TASK_SERVICE_URL=http://localhost:8081 go run ./cmd/worker-service
-```
-
-```bash
-HTTP_ADDR=:8080 SERVICE_NAME=gateway TASK_SERVICE_URL=http://localhost:8081 WORKER_SERVICE_URL=http://localhost:8082 go run ./cmd/gateway
-```
-
-```bash
-SERVICE_NAME=reaper go run ./cmd/reaper
-```
-
-4. Verify health endpoints:
-
-```bash
-curl -s http://localhost:8080/healthz
-curl -s http://localhost:8081/healthz
-curl -s http://localhost:8082/healthz
-```
-
-5. Run tests in the devcontainer:
-
-```bash
-go test ./...
-```
-
-## A+-Oriented Demo Flow
-
-1. Read [`docs/architecture.md`](docs/architecture.md) to frame the communication and trust boundaries.
-2. Start the stack and capture baseline outputs from each [`/debug/metrics`](internal/service/gateway/service.go:64) endpoint.
-3. Run the happy path:
-   - register requester
-   - register worker
-   - create task
-   - heartbeat
-   - list open tasks
-   - claim
-   - submit
-   - approve/reject
-4. While running the happy path, show that the same `X-Request-ID` appears in logs across service hops.
-5. Run the two strongest failure-oriented demos:
-   - concurrent claim race
-   - lease expiry and reaper recovery
-6. Use [`docs/evaluation.md`](docs/evaluation.md) to map each demo to an explicit pass/fail criterion and evidence artifact.
-7. Open [`docs/evidence-artifacts.md`](docs/evidence-artifacts.md) during the re-audit to show committed examples of transcripts, logs, metrics snapshots, wrong-role rejection, and request-ID propagation.
-
-Fastest demo path in the devcontainer:
-- register a requester through [`POST /v1/requesters/register`](internal/service/gateway/service.go:58)
-- register a worker through [`POST /v1/workers/register`](internal/service/gateway/service.go:58)
-- create a task through [`POST /v1/tasks`](internal/service/gateway/service.go:108)
-- send heartbeat through [`POST /v1/worker/heartbeat`](internal/service/gateway/service.go:177)
-- list open tasks through [`GET /v1/worker/tasks/open`](internal/service/gateway/service.go:166)
-- claim through [`POST /v1/worker/tasks/{id}/claim`](internal/service/gateway/service.go:190)
-- submit through [`POST /v1/worker/tasks/{id}/submit`](internal/service/gateway/service.go:190)
-- approve or reject through [`POST /v1/tasks/{id}/approve`](internal/service/gateway/service.go:153) or [`POST /v1/tasks/{id}/reject`](internal/service/gateway/service.go:153)
-
-## Failure Behaviors to Demo
-
-- Concurrent claim race: multiple workers attempt to claim the same task and only one succeeds.
-- Lease expiry: stop heartbeats and wait for [`reaper`](cmd/reaper/main.go) to release the task.
-- Malformed input rejection: send invalid email, weak password, empty title, or oversized payload.
-- Dependency unavailability: stop [`task-service`](cmd/task-service/main.go) or PostgreSQL and show fail-closed behavior plus request-ID-linked logs.
-
-## Evidence Artifacts in the Repository
-
-- [`docs/architecture.md`](docs/architecture.md)
-- [`docs/runbook.md`](docs/runbook.md)
-- [`docs/evaluation.md`](docs/evaluation.md)
-- [`docs/evidence-artifacts.md`](docs/evidence-artifacts.md)
-- [`internal/platform/httpx/httpx_test.go`](internal/platform/httpx/httpx_test.go)
-- [`internal/service/gateway/service_test.go`](internal/service/gateway/service_test.go)
-- [`internal/service/taskservice/service_test.go`](internal/service/taskservice/service_test.go)
-
-## Repository Layout
-
-- [`cmd/`](cmd)
-- [`internal/model`](internal/model)
-- [`internal/platform`](internal/platform)
-- [`internal/service`](internal/service)
-- [`internal/store`](internal/store)
-- [`migrations`](migrations)
+See [LICENSE](LICENSE).
