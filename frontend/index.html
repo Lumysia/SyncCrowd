@@ -1,1308 +1,393 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>SyncCrowd — Distributed Crowdsourcing Demo</title>
-<style>
-  :root {
-    --bg: #0f1117;
-    --surface: #1a1d27;
-    --surface2: #242837;
-    --border: #2e3348;
-    --text: #e1e4ed;
-    --muted: #8b8fa7;
-    --accent: #6c5ce7;
-    --accent-light: #a29bfe;
-    --success: #00b894;
-    --danger: #e17055;
-    --warning: #fdcb6e;
-    --info: #74b9ff;
-    --radius: 10px;
-  }
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  body {
-    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
-    background: var(--bg);
-    color: var(--text);
-    line-height: 1.6;
-  }
-  header {
-    background: linear-gradient(135deg, #1a1d27 0%, #2d1b69 100%);
-    border-bottom: 1px solid var(--border);
-    padding: 1.2rem 2rem;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-  }
-  header h1 {
-    font-size: 1.4rem;
-    font-weight: 700;
-    background: linear-gradient(135deg, var(--accent-light), var(--info));
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-  }
-  header .subtitle { color: var(--muted); font-size: 0.85rem; }
-  .status-bar {
-    display: flex; gap: 1rem; align-items: center;
-  }
-  .status-dot {
-    width: 8px; height: 8px; border-radius: 50%; display: inline-block;
-  }
-  .status-dot.on { background: var(--success); box-shadow: 0 0 6px var(--success); }
-  .status-dot.off { background: var(--danger); }
-  .status-label { font-size: 0.78rem; color: var(--muted); }
-
-  .app { display: flex; height: calc(100vh - 60px); }
-
-  /* Sidebar */
-  .sidebar {
-    width: 220px; min-width: 220px;
-    background: var(--surface);
-    border-right: 1px solid var(--border);
-    padding: 1rem 0;
-    display: flex; flex-direction: column;
-  }
-  .sidebar .section-title {
-    font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.08em;
-    color: var(--muted); padding: 0.6rem 1.2rem 0.3rem;
-  }
-  .sidebar button {
-    display: block; width: 100%; text-align: left;
-    padding: 0.55rem 1.2rem;
-    background: none; border: none; color: var(--text);
-    cursor: pointer; font-size: 0.88rem;
-    border-left: 3px solid transparent;
-    transition: all 0.15s;
-  }
-  .sidebar button:hover { background: var(--surface2); }
-  .sidebar button.active {
-    background: var(--surface2);
-    border-left-color: var(--accent);
-    color: var(--accent-light);
-  }
-  .sidebar button .icon { margin-right: 0.5rem; }
-
-  /* Main */
-  .main {
-    flex: 1; overflow-y: auto; padding: 2rem;
-  }
-  .panel { display: none; }
-  .panel.active { display: block; }
-  .panel h2 {
-    font-size: 1.3rem; font-weight: 600; margin-bottom: 0.3rem;
-  }
-  .panel .desc {
-    color: var(--muted); font-size: 0.88rem; margin-bottom: 1.5rem;
-  }
-
-  /* Cards */
-  .card {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    padding: 1.4rem;
-    margin-bottom: 1rem;
-  }
-  .card h3 { font-size: 1rem; margin-bottom: 0.8rem; }
-
-  /* Form elements */
-  .field { margin-bottom: 1rem; }
-  .field label {
-    display: block; font-size: 0.82rem; color: var(--muted);
-    margin-bottom: 0.3rem;
-  }
-  .field input, .field textarea, .field select {
-    width: 100%; padding: 0.6rem 0.8rem;
-    background: var(--surface2);
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    color: var(--text); font-size: 0.9rem;
-    outline: none; transition: border-color 0.2s;
-  }
-  .field input:focus, .field textarea:focus {
-    border-color: var(--accent);
-  }
-  .field textarea { resize: vertical; min-height: 60px; }
-  .row { display: flex; gap: 1rem; }
-  .row .field { flex: 1; }
-
-  /* Buttons */
-  .btn {
-    padding: 0.55rem 1.2rem;
-    border: none; border-radius: 6px;
-    font-size: 0.88rem; font-weight: 500;
-    cursor: pointer; transition: all 0.15s;
-    display: inline-flex; align-items: center; gap: 0.4rem;
-  }
-  .btn-primary { background: var(--accent); color: #fff; }
-  .btn-primary:hover { background: #5a4bd4; }
-  .btn-success { background: var(--success); color: #fff; }
-  .btn-success:hover { background: #00a381; }
-  .btn-danger { background: var(--danger); color: #fff; }
-  .btn-danger:hover { background: #c8604a; }
-  .btn-info { background: var(--info); color: #1a1d27; }
-  .btn-info:hover { background: #5da8f0; }
-  .btn-warning { background: var(--warning); color: #1a1d27; }
-  .btn-warning:hover { background: #f0be40; }
-  .btn-sm { padding: 0.35rem 0.8rem; font-size: 0.82rem; }
-  .btn-group { display: flex; gap: 0.5rem; margin-top: 0.8rem; flex-wrap: wrap; }
-
-  /* Response display */
-  .response-box {
-    background: #0d0f14;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    padding: 1rem;
-    margin-top: 1rem;
-    font-family: 'JetBrains Mono', 'Fira Code', monospace;
-    font-size: 0.82rem;
-    max-height: 320px;
-    overflow: auto;
-    white-space: pre-wrap;
-    word-break: break-all;
-  }
-  .response-box .status-line {
-    display: inline-block;
-    padding: 0.15rem 0.5rem;
-    border-radius: 4px;
-    font-weight: 600;
-    margin-bottom: 0.5rem;
-    font-size: 0.78rem;
-  }
-  .status-2xx { background: rgba(0,184,148,0.15); color: var(--success); }
-  .status-4xx { background: rgba(225,112,85,0.15); color: var(--danger); }
-  .status-5xx { background: rgba(225,112,85,0.3); color: #ff7675; }
-
-  /* Token display */
-  .token-display {
-    background: var(--surface2);
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    padding: 0.5rem 0.8rem;
-    margin: 0.5rem 0;
-    font-family: monospace;
-    font-size: 0.75rem;
-    word-break: break-all;
-    color: var(--accent-light);
-    max-height: 80px;
-    overflow: auto;
-  }
-
-  /* Session indicators */
-  .session-info {
-    background: rgba(108,92,231,0.08);
-    border: 1px solid rgba(108,92,231,0.2);
-    border-radius: 6px;
-    padding: 0.7rem 1rem;
-    margin-bottom: 1rem;
-    font-size: 0.85rem;
-  }
-  .session-info .role-badge {
-    display: inline-block;
-    padding: 0.15rem 0.6rem;
-    border-radius: 20px;
-    font-size: 0.75rem;
-    font-weight: 600;
-  }
-  .role-requester { background: rgba(116,185,255,0.15); color: var(--info); }
-  .role-worker { background: rgba(253,203,110,0.15); color: var(--warning); }
-
-  /* Task list */
-  .task-item {
-    background: var(--surface2);
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 1rem;
-    margin-bottom: 0.6rem;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-  }
-  .task-item .task-title { font-weight: 600; }
-  .task-item .task-meta { color: var(--muted); font-size: 0.8rem; }
-  .task-status {
-    display: inline-block; padding: 0.15rem 0.6rem;
-    border-radius: 20px; font-size: 0.75rem; font-weight: 600;
-  }
-  .task-status.open { background: rgba(0,184,148,0.15); color: var(--success); }
-  .task-status.claimed { background: rgba(253,203,110,0.15); color: var(--warning); }
-  .task-status.submitted { background: rgba(116,185,255,0.15); color: var(--info); }
-  .task-status.approved { background: rgba(0,184,148,0.25); color: #55efc4; }
-  .task-status.rejected { background: rgba(225,112,85,0.15); color: var(--danger); }
-
-  /* Metrics */
-  .metrics-grid {
-    display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-    gap: 0.8rem; margin-bottom: 1rem;
-  }
-  .metric-card {
-    background: var(--surface2);
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 1rem;
-    text-align: center;
-  }
-  .metric-card .value {
-    font-size: 1.8rem; font-weight: 700; color: var(--accent-light);
-  }
-  .metric-card .label {
-    font-size: 0.78rem; color: var(--muted); margin-top: 0.2rem;
-  }
-
-  /* Race demo */
-  .race-result {
-    display: flex; gap: 1rem; margin-top: 1rem;
-  }
-  .race-result .race-col { flex: 1; }
-  .race-result .race-col h4 { font-size: 0.9rem; margin-bottom: 0.5rem; }
-  .race-winner { border: 1px solid var(--success) !important; }
-  .race-loser { border: 1px solid var(--danger) !important; }
-
-  /* Tabs */
-  .tabs { display: flex; gap: 0; margin-bottom: 1rem; }
-  .tab-btn {
-    padding: 0.5rem 1rem; border: 1px solid var(--border);
-    background: var(--surface); color: var(--muted);
-    cursor: pointer; font-size: 0.85rem;
-  }
-  .tab-btn:first-child { border-radius: 6px 0 0 6px; }
-  .tab-btn:last-child { border-radius: 0 6px 6px 0; }
-  .tab-btn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
-
-  .hidden { display: none !important; }
-
-  /* Scrollbar */
-  ::-webkit-scrollbar { width: 6px; }
-  ::-webkit-scrollbar-track { background: transparent; }
-  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
-</style>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SyncCrowd — Distributed Crowdsourcing Demo</title>
+  <link rel="stylesheet" href="./css/styles.css">
 </head>
 <body>
+  <header>
+    <div>
+      <h1>⚡ SyncCrowd</h1>
+      <span class="subtitle">Distributed Crowdsourcing Task Platform — Live Demo</span>
+    </div>
+    <div class="status-bar">
+      <span id="headerSession" class="header-session"></span>
+      <span class="status-dot" id="healthDot"></span>
+      <span class="status-label" id="healthLabel">Checking...</span>
+    </div>
+  </header>
 
-<header>
-  <div>
-    <h1>⚡ SyncCrowd</h1>
-    <span class="subtitle">Distributed Crowdsourcing Task Platform — Live Demo</span>
-  </div>
-  <div class="status-bar">
-    <span id="headerSession" style="font-size:0.82rem;color:var(--muted);margin-right:1rem;"></span>
-    <span class="status-dot" id="healthDot"></span>
-    <span class="status-label" id="healthLabel">Checking...</span>
-  </div>
-</header>
+  <div class="app">
+    <nav class="sidebar">
+      <div class="section-title">Identity</div>
+      <button class="active" onclick="showPanel('auth')" id="nav-auth"><span class="icon">🔐</span>Register / Login</button>
 
-<div class="app">
-  <nav class="sidebar">
-    <div class="section-title">Identity</div>
-    <button class="active" onclick="showPanel('auth')" id="nav-auth"><span class="icon">🔐</span>Register / Login</button>
+      <div class="section-title">Emulators</div>
+      <button onclick="showPanel('requester-emulator')" id="nav-requester-emulator"><span class="icon">🧪</span>Requester Emulator</button>
+      <button onclick="showPanel('worker-emulator')" id="nav-worker-emulator"><span class="icon">🖥️</span>Worker Emulator</button>
 
-    <div class="section-title">Requester</div>
-    <button onclick="showPanel('create-task')" id="nav-create-task"><span class="icon">📝</span>Create Task</button>
-    <button onclick="showPanel('my-tasks')" id="nav-my-tasks"><span class="icon">📋</span>My Tasks</button>
+      <div class="section-title">Requester</div>
+      <button onclick="showPanel('create-task')" id="nav-create-task"><span class="icon">📝</span>Create Task</button>
+      <button onclick="showPanel('my-tasks')" id="nav-my-tasks"><span class="icon">📋</span>My Tasks</button>
 
-    <div class="section-title">Worker</div>
-    <button onclick="showPanel('open-tasks')" id="nav-open-tasks"><span class="icon">🔍</span>Open Tasks</button>
-    <button onclick="showPanel('my-claims')" id="nav-my-claims"><span class="icon">📦</span>My Claims</button>
-    <button onclick="showPanel('heartbeat')" id="nav-heartbeat"><span class="icon">💓</span>Heartbeat</button>
+      <div class="section-title">Worker</div>
+      <button onclick="showPanel('open-tasks')" id="nav-open-tasks"><span class="icon">🔍</span>Open Tasks</button>
+      <button onclick="showPanel('my-claims')" id="nav-my-claims"><span class="icon">📦</span>My Claims</button>
+      <button onclick="showPanel('heartbeat')" id="nav-heartbeat"><span class="icon">💓</span>Heartbeat</button>
 
-    <div class="section-title">Distributed Demos</div>
-    <button onclick="showPanel('race')" id="nav-race"><span class="icon">🏁</span>Claim Race</button>
-    <button onclick="showPanel('lease')" id="nav-lease"><span class="icon">⏱️</span>Lease Expiry</button>
-    <button onclick="showPanel('loadtest')" id="nav-loadtest"><span class="icon">🔥</span>Load Test</button>
+      <div class="section-title">Distributed Demos</div>
+      <button onclick="showPanel('race')" id="nav-race"><span class="icon">🏁</span>Claim Race</button>
+      <button onclick="showPanel('lease')" id="nav-lease"><span class="icon">⏱️</span>Lease Expiry</button>
+      <button onclick="showPanel('loadtest')" id="nav-loadtest"><span class="icon">🔥</span>Load Test</button>
 
-    <div class="section-title">Observability</div>
-    <button onclick="showPanel('metrics')" id="nav-metrics"><span class="icon">📊</span>Metrics</button>
-    <button onclick="showPanel('security')" id="nav-security"><span class="icon">🛡️</span>Security Demo</button>
-  </nav>
+      <div class="section-title">Observability</div>
+      <button onclick="showPanel('dispatch-view')" id="nav-dispatch-view"><span class="icon">🧭</span>Dispatch View</button>
+      <button onclick="showPanel('metrics')" id="nav-metrics"><span class="icon">📊</span>Metrics</button>
+      <button onclick="showPanel('security')" id="nav-security"><span class="icon">🛡️</span>Security Demo</button>
+    </nav>
 
-  <div class="main">
+    <div class="main">
+      <div class="panel active" id="panel-auth">
+        <h2>🔐 Register / Login</h2>
+        <p class="desc">Create accounts and obtain authentication tokens. Tokens contain userId, role, and expiration.</p>
+        <div class="session-info" id="sessionInfo" style="display:none"></div>
 
-    <!-- ========== AUTH ========== -->
-    <div class="panel active" id="panel-auth">
-      <h2>🔐 Register / Login</h2>
-      <p class="desc">Create accounts and obtain authentication tokens. Tokens contain userId, role, and expiration.</p>
-
-      <div class="session-info" id="sessionInfo" style="display:none"></div>
-
-      <div class="card">
-        <h3>Account Credentials</h3>
-        <div class="row">
-          <div class="field">
-            <label>Email</label>
-            <input type="email" id="authEmail" value="user@example.com">
+        <div class="card">
+          <h3>Account Credentials</h3>
+          <div class="row">
+            <div class="field">
+              <label>Email</label>
+              <input type="email" id="authEmail" value="user@example.com">
+            </div>
+            <div class="field">
+              <label>Password</label>
+              <input type="password" id="authPassword" value="Password123!">
+            </div>
           </div>
-          <div class="field">
-            <label>Password</label>
-            <input type="password" id="authPassword" value="Password123!">
+          <div class="btn-group">
+            <button class="btn btn-primary" onclick="doAuth('register','requester')">Register as Requester</button>
+            <button class="btn btn-warning" onclick="doAuth('register','worker')">Register as Worker</button>
+            <button class="btn btn-info" onclick="doAuth('login','requester')">Login as Requester</button>
+            <button class="btn btn-info" onclick="doAuth('login','worker')">Login as Worker</button>
           </div>
         </div>
-        <div class="btn-group">
-          <button class="btn btn-primary" onclick="doAuth('register','requester')">Register as Requester</button>
-          <button class="btn btn-warning" onclick="doAuth('register','worker')">Register as Worker</button>
+
+        <div class="card">
+          <h3>Saved Sessions</h3>
+          <p class="helper-text">Click a session to activate it.</p>
+          <div id="savedSessions"></div>
+          <div class="btn-group">
+            <button class="btn btn-danger btn-sm" onclick="clearAllSessions()">🗑️ Clear All Sessions</button>
+          </div>
+        </div>
+
+        <div class="response-box" id="authResponse" style="display:none"></div>
+      </div>
+
+      <div class="panel" id="panel-requester-emulator">
+        <h2>🧪 Requester Emulator</h2>
+        <p class="desc">Starts a demo requester loop that mock-adds tasks through the existing requester APIs and charts the live task counts for that requester.</p>
+        <div class="card">
+          <h3>Controls</h3>
+          <div class="row">
+            <div class="field">
+              <label>Create Interval (ms)</label>
+              <input type="number" id="requesterEmulatorInterval" min="500" step="250" value="1500">
+            </div>
+            <div class="field">
+              <label>Title Prefix</label>
+              <input type="text" id="requesterEmulatorPrefix" value="Auto Task">
+            </div>
+          </div>
+          <div class="btn-group">
+            <button class="btn btn-success" id="requesterEmulatorStart" onclick="startRequesterEmulator()">▶ Start</button>
+            <button class="btn btn-danger hidden" id="requesterEmulatorStop" onclick="stopRequesterEmulator()">■ Stop</button>
+            <button class="btn btn-info" onclick="refreshRequesterEmulatorState()">↻ Refresh Now</button>
+          </div>
+          <div class="session-info" id="requesterEmulatorStatus">Requester emulator is idle.</div>
+        </div>
+        <div class="metrics-grid" id="requesterEmulatorMetrics">
+          <div class="metric-card"><div class="value" id="reMetricTotal">0</div><div class="label">Total Tasks</div></div>
+          <div class="metric-card"><div class="value" id="reMetricOpen">0</div><div class="label">Open</div></div>
+          <div class="metric-card"><div class="value" id="reMetricClaimed">0</div><div class="label">Claimed</div></div>
+          <div class="metric-card"><div class="value" id="reMetricSubmitted">0</div><div class="label">Submitted</div></div>
+          <div class="metric-card"><div class="value" id="reMetricClosed">0</div><div class="label">Closed</div></div>
+        </div>
+        <div class="card">
+          <h3>Current Tasks Chart</h3>
+          <canvas id="requesterEmulatorChart" height="180" class="chart-canvas"></canvas>
+        </div>
+        <div class="card">
+          <h3>Recent Requester Tasks</h3>
+          <div id="requesterEmulatorTasks"></div>
+        </div>
+        <div class="response-box" id="requesterEmulatorResponse" style="display:none"></div>
+      </div>
+
+      <div class="panel" id="panel-worker-emulator">
+        <h2>🖥️ Worker Emulator</h2>
+        <p class="desc">Starts two built-in workers from the app runtime. When running, they heartbeat, claim open tasks, wait 2 seconds, submit results, and repeat automatically.</p>
+        <div class="card">
+          <div class="btn-group">
+            <button class="btn btn-success" id="workerEmulatorStart" onclick="startWorkerEmulator()">▶ Start</button>
+            <button class="btn btn-danger hidden" id="workerEmulatorStop" onclick="stopWorkerEmulator()">■ Stop</button>
+            <button class="btn btn-info" onclick="refreshWorkerEmulator()">↻ Refresh Workers</button>
+          </div>
+          <div class="session-info" id="workerEmulatorStatus">Worker emulator is idle. Two built-in worker accounts are prepared automatically when available.</div>
+          <p class="helper-text">The two built-in workers are available out of the box from the frontend runtime and appear here after heartbeats are sent.</p>
+        </div>
+        <div class="split-layout">
+          <div class="card split-pane">
+            <h3>Active Workers</h3>
+            <div id="workerEmulatorList"></div>
+          </div>
+          <div class="card split-pane split-pane-scrollable">
+            <h3>Selected Worker Tasks</h3>
+            <div id="workerEmulatorDetails" class="worker-emulator-details empty-state">Select a worker to inspect its tasks.</div>
+          </div>
+        </div>
+        <div class="response-box" id="workerEmulatorResponse" style="display:none"></div>
+      </div>
+
+      <div class="panel" id="panel-create-task">
+        <h2>📝 Create Task</h2>
+        <p class="desc">Requester creates a new task. Requires a requester token.</p>
+        <div class="session-info" id="createTaskSession"></div>
+        <div class="card">
+          <div class="field">
+            <label>Title</label>
+            <input type="text" id="taskTitle" value="Label image">
+          </div>
+          <div class="field">
+            <label>Payload</label>
+            <textarea id="taskPayload">cat-or-dog</textarea>
+          </div>
+          <button class="btn btn-primary" onclick="createTask()">Create Task</button>
+        </div>
+        <div class="response-box" id="createTaskResponse" style="display:none"></div>
+      </div>
+
+      <div class="panel" id="panel-my-tasks">
+        <h2>📋 My Tasks (Requester)</h2>
+        <p class="desc">View all tasks created by the current requester. Approve or reject submitted results.</p>
+        <div class="session-info" id="myTasksSession"></div>
+        <button class="btn btn-info btn-sm" onclick="listMyTasks()" style="margin-bottom:1rem;">Refresh</button>
+        <div id="myTasksList"></div>
+        <div class="response-box" id="myTasksResponse" style="display:none"></div>
+      </div>
+
+      <div class="panel" id="panel-open-tasks">
+        <h2>🔍 Open Tasks (Worker)</h2>
+        <p class="desc">Browse available tasks. Claim or submit results. Requires a worker token.</p>
+        <div class="session-info" id="openTasksSession"></div>
+        <button class="btn btn-info btn-sm" onclick="listOpenTasks()" style="margin-bottom:1rem;">Refresh</button>
+        <div id="openTasksList"></div>
+        <div class="response-box" id="openTasksResponse" style="display:none"></div>
+      </div>
+
+      <div class="panel" id="panel-my-claims">
+        <h2>📦 My Claims (Worker)</h2>
+        <p class="desc">View tasks you have claimed or submitted. Submit results for claimed tasks.</p>
+        <div class="session-info" id="myClaimsSession"></div>
+        <button class="btn btn-info btn-sm" onclick="listMyClaims()" style="margin-bottom:1rem;">Refresh</button>
+        <div id="myClaimsList"></div>
+        <div class="response-box" id="myClaimsResponse" style="display:none"></div>
+      </div>
+
+      <div class="panel" id="panel-heartbeat">
+        <h2>💓 Worker Heartbeat</h2>
+        <p class="desc">Heartbeats extend the lease on claimed tasks. Without heartbeats, claims expire and the reaper releases them.</p>
+        <div class="session-info" id="heartbeatSession"></div>
+        <div class="card">
+          <button class="btn btn-success" onclick="sendHeartbeat()">Send Heartbeat</button>
+          <button class="btn btn-warning btn-sm" onclick="startAutoHeartbeat()" id="autoHbBtn">Start Auto (every 10s)</button>
+          <button class="btn btn-danger btn-sm hidden" onclick="stopAutoHeartbeat()" id="stopHbBtn">Stop Auto</button>
+        </div>
+        <div class="response-box" id="heartbeatResponse" style="display:none"></div>
+      </div>
+
+      <div class="panel" id="panel-race">
+        <h2>🏁 Concurrent Claim Race</h2>
+        <p class="desc">Two workers attempt to claim the same task simultaneously. Only one succeeds — correctness is enforced by a conditional database update in PostgreSQL.</p>
+        <div class="card">
+          <h3>Setup</h3>
+          <div class="row">
+            <div class="field">
+              <label>Worker 1 Token</label>
+              <select id="raceWorker1" class="select-like"></select>
+            </div>
+            <div class="field">
+              <label>Worker 2 Token</label>
+              <select id="raceWorker2" class="select-like"></select>
+            </div>
+          </div>
+          <div class="field">
+            <label>Task (must be open)</label>
+            <div class="inline-row">
+              <select id="raceTaskId" class="select-like flex-grow"><option value="">— click refresh to load open tasks —</option></select>
+              <button class="btn btn-info btn-sm" onclick="refreshRaceTasks()">🔄 Refresh</button>
+            </div>
+          </div>
+          <button class="btn btn-danger" onclick="runRace()">⚡ Run Concurrent Claim</button>
+        </div>
+        <div class="race-result" id="raceResults" style="display:none">
+          <div class="race-col">
+            <h4>Worker 1</h4>
+            <div class="response-box" id="raceResult1"></div>
+          </div>
+          <div class="race-col">
+            <h4>Worker 2</h4>
+            <div class="response-box" id="raceResult2"></div>
+          </div>
         </div>
       </div>
 
-      <div class="card">
-        <h3>Saved Sessions</h3>
-        <p style="color:var(--muted);font-size:0.85rem;margin-bottom:0.8rem;">Click a session to activate it.</p>
-        <div id="savedSessions"></div>
-        <div class="btn-group" style="margin-top:0.8rem;">
-          <button class="btn btn-danger btn-sm" onclick="clearAllSessions()">🗑️ Clear All Sessions</button>
+      <div class="panel" id="panel-lease">
+        <h2>⏱️ Lease Expiry & Reaper Recovery</h2>
+        <p class="desc">Claim a task, stop heartbeats, and watch the reaper release it after the lease expires.</p>
+        <div class="card">
+          <h3>Monitor</h3>
+          <p class="helper-text">
+            1. Claim a task via the Open Tasks panel<br>
+            2. Do <strong>not</strong> send heartbeats<br>
+            3. Wait ~35 seconds (30s lease + 5s reaper interval)<br>
+            4. Click refresh below to see the task become <code>open</code> again
+          </p>
+          <button class="btn btn-info" onclick="pollLeaseExpiry()">🔄 Refresh Store State</button>
         </div>
+        <div class="response-box" id="leaseResponse" style="display:none"></div>
       </div>
 
-      <div class="response-box" id="authResponse" style="display:none"></div>
-    </div>
-
-    <!-- ========== CREATE TASK ========== -->
-    <div class="panel" id="panel-create-task">
-      <h2>📝 Create Task</h2>
-      <p class="desc">Requester creates a new task. Requires a requester token.</p>
-      <div class="session-info" id="createTaskSession"></div>
-      <div class="card">
-        <div class="field">
-          <label>Title</label>
-          <input type="text" id="taskTitle" value="Label image">
-        </div>
-        <div class="field">
-          <label>Payload</label>
-          <textarea id="taskPayload">cat-or-dog</textarea>
-        </div>
-        <button class="btn btn-primary" onclick="createTask()">Create Task</button>
-      </div>
-      <div class="response-box" id="createTaskResponse" style="display:none"></div>
-    </div>
-
-    <!-- ========== MY TASKS ========== -->
-    <div class="panel" id="panel-my-tasks">
-      <h2>📋 My Tasks (Requester)</h2>
-      <p class="desc">View all tasks created by the current requester. Approve or reject submitted results.</p>
-      <div class="session-info" id="myTasksSession"></div>
-      <button class="btn btn-info btn-sm" onclick="listMyTasks()" style="margin-bottom:1rem;">Refresh</button>
-      <div id="myTasksList"></div>
-      <div class="response-box" id="myTasksResponse" style="display:none"></div>
-    </div>
-
-    <!-- ========== OPEN TASKS ========== -->
-    <div class="panel" id="panel-open-tasks">
-      <h2>🔍 Open Tasks (Worker)</h2>
-      <p class="desc">Browse available tasks. Claim or submit results. Requires a worker token.</p>
-      <div class="session-info" id="openTasksSession"></div>
-      <button class="btn btn-info btn-sm" onclick="listOpenTasks()" style="margin-bottom:1rem;">Refresh</button>
-      <div id="openTasksList"></div>
-      <div class="response-box" id="openTasksResponse" style="display:none"></div>
-    </div>
-
-    <!-- ========== MY CLAIMS ========== -->
-    <div class="panel" id="panel-my-claims">
-      <h2>📦 My Claims (Worker)</h2>
-      <p class="desc">View tasks you have claimed or submitted. Submit results for claimed tasks.</p>
-      <div class="session-info" id="myClaimsSession"></div>
-      <button class="btn btn-info btn-sm" onclick="listMyClaims()" style="margin-bottom:1rem;">Refresh</button>
-      <div id="myClaimsList"></div>
-      <div class="response-box" id="myClaimsResponse" style="display:none"></div>
-    </div>
-
-    <!-- ========== HEARTBEAT ========== -->
-    <div class="panel" id="panel-heartbeat">
-      <h2>💓 Worker Heartbeat</h2>
-      <p class="desc">Heartbeats extend the lease on claimed tasks. Without heartbeats, claims expire and the reaper releases them.</p>
-      <div class="session-info" id="heartbeatSession"></div>
-      <div class="card">
-        <button class="btn btn-success" onclick="sendHeartbeat()">Send Heartbeat</button>
-        <button class="btn btn-warning btn-sm" onclick="startAutoHeartbeat()" id="autoHbBtn">Start Auto (every 10s)</button>
-        <button class="btn btn-danger btn-sm hidden" onclick="stopAutoHeartbeat()" id="stopHbBtn">Stop Auto</button>
-      </div>
-      <div class="response-box" id="heartbeatResponse" style="display:none"></div>
-    </div>
-
-    <!-- ========== RACE DEMO ========== -->
-    <div class="panel" id="panel-race">
-      <h2>🏁 Concurrent Claim Race</h2>
-      <p class="desc">Two workers attempt to claim the same task simultaneously. Only one succeeds — correctness is enforced by a conditional database update in PostgreSQL.</p>
-
-      <div class="card">
-        <h3>Setup</h3>
-        <div class="row">
-          <div class="field">
-            <label>Worker 1 Token</label>
-            <select id="raceWorker1" style="width:100%;padding:0.6rem;background:var(--surface2);border:1px solid var(--border);border-radius:6px;color:var(--text);font-size:0.85rem;"></select>
+      <div class="panel" id="panel-dispatch-view">
+        <h2>🧭 Dispatch View</h2>
+        <p class="desc">Monitor dispatch flow using existing live APIs: task pipeline counts, currently active workers, and recent assignment or completion activity observed from worker state.</p>
+        <div class="card">
+          <div class="btn-group">
+            <button class="btn btn-info" onclick="refreshDispatchView()">↻ Refresh Dispatch View</button>
+            <button class="btn btn-success" onclick="startDispatchAutoRefresh()" id="dispatchAutoStart">▶ Auto Refresh (5s)</button>
+            <button class="btn btn-danger hidden" onclick="stopDispatchAutoRefresh()" id="dispatchAutoStop">■ Stop Auto</button>
           </div>
-          <div class="field">
-            <label>Worker 2 Token</label>
-            <select id="raceWorker2" style="width:100%;padding:0.6rem;background:var(--surface2);border:1px solid var(--border);border-radius:6px;color:var(--text);font-size:0.85rem;"></select>
+          <div class="session-info" id="dispatchViewStatus">Dispatch view is idle. Refresh to inspect current dispatcher-visible state.</div>
+        </div>
+
+        <div class="metrics-grid" id="dispatchMetricsGrid">
+          <div class="metric-card"><div class="value" id="dispatchMetricOpen">0</div><div class="label">Open Tasks</div></div>
+          <div class="metric-card"><div class="value" id="dispatchMetricClaimed">0</div><div class="label">Claimed Tasks</div></div>
+          <div class="metric-card"><div class="value" id="dispatchMetricSubmitted">0</div><div class="label">Submitted Tasks</div></div>
+          <div class="metric-card"><div class="value" id="dispatchMetricActiveWorkers">0</div><div class="label">Active Workers</div></div>
+          <div class="metric-card"><div class="value" id="dispatchMetricIdleWorkers">0</div><div class="label">Idle Workers</div></div>
+          <div class="metric-card"><div class="value" id="dispatchMetricBusyWorkers">0</div><div class="label">Busy Workers</div></div>
+        </div>
+
+        <div class="card">
+          <h3>Task Flow Trend</h3>
+          <canvas id="dispatchViewChart" height="180" class="chart-canvas"></canvas>
+        </div>
+
+        <div class="split-layout">
+          <div class="card split-pane split-pane-scrollable">
+            <h3>Active Worker Queue</h3>
+            <div id="dispatchWorkersList" class="dispatch-scroll-region"></div>
+          </div>
+          <div class="card split-pane split-pane-scrollable">
+            <h3>Recent Assignment Activity</h3>
+            <div id="dispatchActivityList" class="dispatch-scroll-region"></div>
           </div>
         </div>
-        <div class="field">
-          <label>Task (must be open)</label>
-          <div style="display:flex;gap:0.5rem;align-items:center;">
-            <select id="raceTaskId" style="flex:1;padding:0.6rem;background:var(--surface2);border:1px solid var(--border);border-radius:6px;color:var(--text);font-size:0.85rem;">
-              <option value="">— click refresh to load open tasks —</option>
+
+        <div class="response-box" id="dispatchResponse" style="display:none"></div>
+      </div>
+
+      <div class="panel" id="panel-metrics">
+        <h2>📊 System Metrics & Observability</h2>
+        <p class="desc">Live debug metrics from all HTTP services. Includes request counts, status codes, route usage, and database state.</p>
+        <div class="tabs">
+          <button class="tab-btn active" data-service="gateway" onclick="loadMetrics('gateway',this)">Gateway</button>
+          <button class="tab-btn" data-service="task" onclick="loadMetrics('task',this)">Task-Service</button>
+          <button class="tab-btn" data-service="worker" onclick="loadMetrics('worker',this)">Worker-Service</button>
+        </div>
+        <div class="metrics-grid" id="metricsGrid"></div>
+        <div class="response-box" id="metricsResponse" style="display:none"></div>
+      </div>
+
+      <div class="panel" id="panel-loadtest">
+        <h2>🔥 Load Test</h2>
+        <p class="desc">Send concurrent requests to the gateway and watch live metrics update. Uses saved session tokens automatically.</p>
+        <div class="card">
+          <h3>Configuration</h3>
+          <div class="row">
+            <div class="field">
+              <label>Concurrent Requests</label>
+              <input type="number" id="ltConcurrency" value="20" min="1" max="200">
+            </div>
+            <div class="field">
+              <label>Duration (seconds)</label>
+              <input type="number" id="ltDuration" value="10" min="3" max="60">
+            </div>
+          </div>
+          <div class="field">
+            <label>Endpoint</label>
+            <select id="ltEndpoint" class="select-like">
+              <option value="healthz">GET /healthz (no auth)</option>
+              <option value="open-tasks">GET /v1/worker/tasks/open (worker token)</option>
+              <option value="my-tasks">GET /v1/tasks/mine (requester token)</option>
             </select>
-            <button class="btn btn-info btn-sm" onclick="refreshRaceTasks()">🔄 Refresh</button>
+          </div>
+          <div class="btn-group">
+            <button class="btn btn-danger" onclick="startLoadTest()" id="ltStartBtn">🔥 Start Load Test</button>
+            <button class="btn btn-warning btn-sm hidden" onclick="stopLoadTest()" id="ltStopBtn">⏹️ Stop</button>
           </div>
         </div>
-        <button class="btn btn-danger" onclick="runRace()">⚡ Run Concurrent Claim</button>
-      </div>
-
-      <div class="race-result" id="raceResults" style="display:none">
-        <div class="race-col">
-          <h4>Worker 1</h4>
-          <div class="response-box" id="raceResult1"></div>
-        </div>
-        <div class="race-col">
-          <h4>Worker 2</h4>
-          <div class="response-box" id="raceResult2"></div>
-        </div>
-      </div>
-    </div>
-
-    <!-- ========== LEASE EXPIRY ========== -->
-    <div class="panel" id="panel-lease">
-      <h2>⏱️ Lease Expiry & Reaper Recovery</h2>
-      <p class="desc">Claim a task, stop heartbeats, and watch the reaper release it after the lease expires (default 30s). The task returns to open state automatically.</p>
-      <div class="card">
-        <h3>Monitor</h3>
-        <p style="color:var(--muted);font-size:0.85rem;margin-bottom:0.8rem;">
-          1. Claim a task via the Open Tasks panel<br>
-          2. Do <strong>not</strong> send heartbeats<br>
-          3. Wait ~35 seconds (30s lease + 5s reaper interval)<br>
-          4. Click refresh below to see the task become <code>open</code> again
-        </p>
-        <button class="btn btn-info" onclick="pollLeaseExpiry()">🔄 Refresh Store State</button>
-      </div>
-      <div class="response-box" id="leaseResponse" style="display:none"></div>
-    </div>
-
-    <!-- ========== METRICS ========== -->
-    <div class="panel" id="panel-metrics">
-      <h2>📊 System Metrics & Observability</h2>
-      <p class="desc">Live debug metrics from all services. Includes request counts, status codes, route usage, and database state.</p>
-      <div class="tabs">
-        <button class="tab-btn active" data-service="gateway" onclick="loadMetrics('gateway',this)">Gateway :8080</button>
-        <button class="tab-btn" data-service="task" onclick="loadMetrics('task',this)">Task-Service :8081</button>
-        <button class="tab-btn" data-service="worker" onclick="loadMetrics('worker',this)">Worker-Service :8082</button>
-      </div>
-      <div class="metrics-grid" id="metricsGrid"></div>
-      <div class="response-box" id="metricsResponse" style="display:none"></div>
-    </div>
-
-    <!-- ========== LOAD TEST ========== -->
-    <div class="panel" id="panel-loadtest">
-      <h2>🔥 Load Test</h2>
-      <p class="desc">Send concurrent requests to the gateway and watch live metrics update. Uses saved session tokens automatically.</p>
-      <div class="card">
-        <h3>Configuration</h3>
-        <div class="row">
-          <div class="field">
-            <label>Concurrent Requests</label>
-            <input type="number" id="ltConcurrency" value="20" min="1" max="200">
+        <div class="card">
+          <h3>Live Results</h3>
+          <div class="metrics-grid" id="ltMetricsGrid">
+            <div class="metric-card"><div class="value" id="ltSent">0</div><div class="label">Sent</div></div>
+            <div class="metric-card"><div class="value success-text" id="ltOk">0</div><div class="label">Success (2xx)</div></div>
+            <div class="metric-card"><div class="value danger-text" id="ltFail">0</div><div class="label">Errors</div></div>
+            <div class="metric-card"><div class="value" id="ltAvg">0</div><div class="label">Avg Latency (ms)</div></div>
+            <div class="metric-card"><div class="value" id="ltRps">0</div><div class="label">Req/s</div></div>
+            <div class="metric-card"><div class="value" id="ltElapsed">0s</div><div class="label">Elapsed</div></div>
           </div>
-          <div class="field">
-            <label>Duration (seconds)</label>
-            <input type="number" id="ltDuration" value="10" min="3" max="60">
+          <div class="chart-block">
+            <h4>Throughput Over Time (req/s)</h4>
+            <canvas id="ltChart" height="120" class="chart-canvas"></canvas>
           </div>
         </div>
-        <div class="field">
-          <label>Endpoint</label>
-          <select id="ltEndpoint" style="width:100%;padding:0.6rem;background:var(--surface2);border:1px solid var(--border);border-radius:6px;color:var(--text);font-size:0.85rem;">
-            <option value="healthz">GET /healthz (no auth)</option>
-            <option value="open-tasks">GET /v1/worker/tasks/open (worker token)</option>
-            <option value="my-tasks">GET /v1/tasks/mine (requester token)</option>
-          </select>
-        </div>
-        <div class="btn-group">
-          <button class="btn btn-danger" onclick="startLoadTest()" id="ltStartBtn">🔥 Start Load Test</button>
-          <button class="btn btn-warning btn-sm hidden" onclick="stopLoadTest()" id="ltStopBtn">⏹️ Stop</button>
+        <div class="card">
+          <h3>Gateway Metrics Snapshot</h3>
+          <button class="btn btn-info btn-sm" onclick="loadLtGatewayMetrics()">Refresh Gateway Metrics</button>
+          <div class="response-box" id="ltGatewayMetrics" style="display:none"></div>
         </div>
       </div>
-      <div class="card">
-        <h3>Live Results</h3>
-        <div class="metrics-grid" id="ltMetricsGrid">
-          <div class="metric-card"><div class="value" id="ltSent">0</div><div class="label">Sent</div></div>
-          <div class="metric-card"><div class="value" id="ltOk" style="color:var(--success)">0</div><div class="label">Success (2xx)</div></div>
-          <div class="metric-card"><div class="value" id="ltFail" style="color:var(--danger)">0</div><div class="label">Errors</div></div>
-          <div class="metric-card"><div class="value" id="ltAvg">0</div><div class="label">Avg Latency (ms)</div></div>
-          <div class="metric-card"><div class="value" id="ltRps">0</div><div class="label">Req/s</div></div>
-          <div class="metric-card"><div class="value" id="ltElapsed">0s</div><div class="label">Elapsed</div></div>
+
+      <div class="panel" id="panel-security">
+        <h2>🛡️ Security Demo</h2>
+        <p class="desc">Demonstrate authentication and authorization enforcement.</p>
+        <div class="card">
+          <h3>Test 1: No Token (expect 401)</h3>
+          <button class="btn btn-danger btn-sm" onclick="securityNoToken()">Call without token</button>
+          <div class="response-box" id="secNoTokenResp" style="display:none"></div>
         </div>
-        <div style="margin-top:1rem;">
-          <h4 style="font-size:0.85rem;color:var(--muted);margin-bottom:0.5rem;">Throughput Over Time (req/s)</h4>
-          <canvas id="ltChart" height="120" style="width:100%;background:var(--surface2);border:1px solid var(--border);border-radius:6px;"></canvas>
+        <div class="card">
+          <h3>Test 2: Wrong Role (expect 403)</h3>
+          <p class="helper-text">Pick a session and try to access an endpoint that requires a different role.</p>
+          <div class="inline-row">
+            <select id="secRoleSession" class="select-like flex-grow"></select>
+            <button class="btn btn-danger btn-sm" onclick="securityWrongRole()">Send Request</button>
+          </div>
+          <div class="response-box" id="secWrongRoleResp" style="display:none"></div>
         </div>
-      </div>
-      <div class="card">
-        <h3>Gateway Metrics Snapshot</h3>
-        <button class="btn btn-info btn-sm" onclick="loadLtGatewayMetrics()">Refresh Gateway Metrics</button>
-        <div class="response-box" id="ltGatewayMetrics" style="display:none"></div>
+        <div class="card">
+          <h3>Test 3: Malformed Input (expect 400)</h3>
+          <button class="btn btn-danger btn-sm" onclick="securityBadInput()">Register with bad password</button>
+          <div class="response-box" id="secBadInputResp" style="display:none"></div>
+        </div>
       </div>
     </div>
+  </div>
 
-    <!-- ========== SECURITY DEMO ========== -->
-    <div class="panel" id="panel-security">
-      <h2>🛡️ Security Demo</h2>
-      <p class="desc">Demonstrate authentication and authorization enforcement.</p>
-      <div class="card">
-        <h3>Test 1: No Token (expect 401)</h3>
-        <button class="btn btn-danger btn-sm" onclick="securityNoToken()">Call without token</button>
-        <div class="response-box" id="secNoTokenResp" style="display:none"></div>
-      </div>
-      <div class="card">
-        <h3>Test 2: Wrong Role (expect 403)</h3>
-        <p style="color:var(--muted);font-size:0.85rem;margin-bottom:0.5rem;">Pick a session and try to access an endpoint that requires a different role.</p>
-        <div style="display:flex;gap:0.5rem;align-items:center;margin-bottom:0.5rem;">
-          <select id="secRoleSession" style="flex:1;padding:0.5rem;background:var(--surface2);border:1px solid var(--border);border-radius:6px;color:var(--text);font-size:0.85rem;"></select>
-          <button class="btn btn-danger btn-sm" onclick="securityWrongRole()">Send Request</button>
-        </div>
-        <div class="response-box" id="secWrongRoleResp" style="display:none"></div>
-      </div>
-      <div class="card">
-        <h3>Test 3: Malformed Input (expect 400)</h3>
-        <button class="btn btn-danger btn-sm" onclick="securityBadInput()">Register with bad password</button>
-        <div class="response-box" id="secBadInputResp" style="display:none"></div>
-      </div>
-    </div>
-
-  </div><!-- .main -->
-</div><!-- .app -->
-
-<script>
-const API = 'http://localhost:8080';
-const PORTS = { gateway: 8080, task: 8081, worker: 8082 };
-
-// Session management
-let sessions = {};  // key: email, value: { token, user }
-let activeSession = null;
-
-function saveSession(email, data) {
-  sessions[email] = data;
-  localStorage.setItem('syncrowd_sessions', JSON.stringify(sessions));
-  renderSessions();
-  updateRaceSelects();
-  updateSecuritySelects();
-}
-
-function loadSessions() {
-  try {
-    const s = localStorage.getItem('syncrowd_sessions');
-    if (s) sessions = JSON.parse(s);
-  } catch(e) {}
-  renderSessions();
-  updateRaceSelects();
-  updateSecuritySelects();
-}
-
-function activateSession(email) {
-  activeSession = sessions[email] || null;
-  renderSessions();
-  updateSessionDisplays();
-}
-
-function clearAllSessions() {
-  sessions = {};
-  activeSession = null;
-  localStorage.removeItem('syncrowd_sessions');
-  renderSessions();
-  updateSessionDisplays();
-  updateRaceSelects();
-  updateSecuritySelects();
-}
-
-function renderSessions() {
-  const el = document.getElementById('savedSessions');
-  if (Object.keys(sessions).length === 0) {
-    el.innerHTML = '<p style="color:var(--muted);font-size:0.85rem;">No sessions yet. Register or login above.</p>';
-    return;
-  }
-  el.innerHTML = Object.entries(sessions).map(([email, s]) => {
-    const isActive = activeSession && activeSession.user.email === email;
-    const role = s.user.role;
-    return `<div class="task-item" style="cursor:pointer;${isActive ? 'border-color:var(--accent);' : ''}" onclick="activateSession('${email}')">
-      <div>
-        <div class="task-title">${email}</div>
-        <div class="task-meta">ID: ${s.user.id.substring(0,8)}...</div>
-      </div>
-      <div>
-        <span class="role-badge role-${role}">${role}</span>
-        ${isActive ? ' <span style="color:var(--success);font-size:0.78rem;margin-left:0.4rem;">● active</span>' : ''}
-      </div>
-    </div>`;
-  }).join('');
-}
-
-function updateSessionDisplays() {
-  const displays = ['createTaskSession','myTasksSession','openTasksSession','myClaimsSession','heartbeatSession'];
-  displays.forEach(id => {
-    const el = document.getElementById(id);
-    if (!activeSession) {
-      el.innerHTML = '<span style="color:var(--danger)">⚠️ No active session. Go to Register/Login first.</span>';
-    } else {
-      el.innerHTML = `Active: <strong>${activeSession.user.email}</strong> <span class="role-badge role-${activeSession.user.role}">${activeSession.user.role}</span>`;
-    }
-  });
-  const si = document.getElementById('sessionInfo');
-  const hs = document.getElementById('headerSession');
-  if (activeSession) {
-    const badge = `<span class="role-badge role-${activeSession.user.role}" style="margin-left:0.3rem;">${activeSession.user.role}</span>`;
-    si.style.display = 'block';
-    si.innerHTML = `✅ Active session: <strong>${activeSession.user.email}</strong> ${badge}`;
-    hs.innerHTML = `👤 <strong>${activeSession.user.email}</strong> ${badge}`;
-  } else {
-    si.style.display = 'none';
-    hs.innerHTML = '<span style="color:var(--muted)">No session</span>';
-  }
-}
-
-function updateRaceSelects() {
-  const workers = Object.entries(sessions).filter(([,s]) => s.user.role === 'worker');
-  ['raceWorker1','raceWorker2'].forEach(id => {
-    const sel = document.getElementById(id);
-    sel.innerHTML = workers.map(([email, s]) =>
-      `<option value="${s.token}">${email} (${s.user.id.substring(0,8)}...)</option>`
-    ).join('');
-  });
-  // Default second select to second option if available
-  const sel2 = document.getElementById('raceWorker2');
-  if (sel2.options.length > 1) sel2.selectedIndex = 1;
-}
-
-// Navigation
-function showPanel(name) {
-  document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
-  document.querySelectorAll('.sidebar button').forEach(b => b.classList.remove('active'));
-  document.getElementById('panel-' + name).classList.add('active');
-  document.getElementById('nav-' + name).classList.add('active');
-  if (name === 'metrics') {
-    const activeTab = document.querySelector('#panel-metrics .tab-btn.active');
-    if (activeTab && activeTab.dataset.service) {
-      loadMetrics(activeTab.dataset.service, activeTab);
-    }
-  }
-  if (name === 'race') {
-    refreshRaceTasks();
-  }
-  if (name === 'my-claims') {
-    listMyClaims();
-  }
-}
-
-// API helpers
-async function apiFetch(url, options = {}) {
-  const start = performance.now();
-  const reqInfo = {
-    method: options.method || 'GET',
-    url: url,
-    headers: options.headers || {},
-    body: options.body || null,
-  };
-  try {
-    const resp = await fetch(url, options);
-    const elapsed = (performance.now() - start).toFixed(0);
-    const body = await resp.text();
-    let json;
-    try { json = JSON.parse(body); } catch(e) { json = null; }
-    return { status: resp.status, elapsed, body, json, headers: resp.headers, request: reqInfo };
-  } catch(e) {
-    return { status: 0, elapsed: 0, body: e.message, json: null, headers: null, request: reqInfo };
-  }
-}
-
-function formatRequest(req) {
-  if (!req) return '';
-  let out = `<span style="color:var(--muted);font-weight:600;">▶ REQUEST</span>\n`;
-  out += `${req.method} ${req.url}\n`;
-  const filtered = Object.entries(req.headers).filter(([k]) => k.toLowerCase() !== 'content-type');
-  filtered.forEach(([k, v]) => {
-    if (k.toLowerCase() === 'authorization') {
-      // Show role from token if possible
-      const tokenPart = v.replace('Bearer ', '').split('.')[0];
-      try {
-        const decoded = JSON.parse(atob(tokenPart.replace(/-/g,'+').replace(/_/g,'/')));
-        out += `Authorization: Bearer [${decoded.role} | ${decoded.userId.substring(0,8)}...]\n`;
-      } catch(e) {
-        out += `Authorization: Bearer [token]\n`;
-      }
-    } else {
-      out += `${k}: ${v}\n`;
-    }
-  });
-  if (req.body) {
-    try {
-      out += `Body: ${JSON.stringify(JSON.parse(req.body), null, 2)}\n`;
-    } catch(e) {
-      out += `Body: ${req.body}\n`;
-    }
-  }
-  return out;
-}
-
-function formatResponse(result) {
-  let out = formatRequest(result.request);
-  if (out) out += `\n<span style="color:var(--muted);font-weight:600;">◀ RESPONSE</span>\n`;
-  const cls = result.status >= 500 ? 'status-5xx' : result.status >= 400 ? 'status-4xx' : 'status-2xx';
-  const reqId = result.headers ? result.headers.get('X-Request-Id') || '' : '';
-  out += `<span class="status-line ${cls}">HTTP ${result.status}</span>  ${result.elapsed}ms`;
-  if (reqId) out += `  X-Request-Id: ${reqId}`;
-  out += '\n\n';
-  if (result.json) {
-    out += JSON.stringify(result.json, null, 2);
-  } else {
-    out += result.body;
-  }
-  return out;
-}
-
-function showResponse(elId, result) {
-  const el = document.getElementById(elId);
-  el.style.display = 'block';
-  el.innerHTML = formatResponse(result);
-}
-
-function authHeaders() {
-  const h = { 'Content-Type': 'application/json' };
-  if (activeSession) h['Authorization'] = 'Bearer ' + activeSession.token;
-  return h;
-}
-
-// ========== AUTH ==========
-async function doAuth(action, role) {
-  const email = document.getElementById('authEmail').value.trim();
-  const password = document.getElementById('authPassword').value;
-  const path = action === 'register'
-    ? `/v1/${role}s/register`
-    : `/v1/${role}s/login`;
-  const result = await apiFetch(API + path, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, password }),
-  });
-  showResponse('authResponse', result);
-  if (result.json && result.json.token) {
-    saveSession(result.json.user.email, result.json);
-    activateSession(result.json.user.email);
-  }
-}
-
-// ========== CREATE TASK ==========
-async function createTask() {
-  if (!activeSession) return alert('Activate a requester session first.');
-  const title = document.getElementById('taskTitle').value.trim();
-  const payload = document.getElementById('taskPayload').value.trim();
-  const result = await apiFetch(API + '/v1/tasks', {
-    method: 'POST',
-    headers: authHeaders(),
-    body: JSON.stringify({ title, payload }),
-  });
-  showResponse('createTaskResponse', result);
-}
-
-// ========== MY TASKS ==========
-async function listMyTasks() {
-  if (!activeSession) return alert('Activate a requester session first.');
-  const result = await apiFetch(API + '/v1/tasks/mine', {
-    headers: authHeaders(),
-  });
-  showResponse('myTasksResponse', result);
-  if (result.json && result.json.tasks) {
-    renderMyTasks(result.json.tasks);
-  }
-}
-
-function renderMyTasks(tasks) {
-  const el = document.getElementById('myTasksList');
-  if (!tasks.length) { el.innerHTML = '<p style="color:var(--muted)">No tasks.</p>'; return; }
-  el.innerHTML = tasks.map(t => `
-    <div class="task-item">
-      <div style="flex:1">
-        <div class="task-title">${t.title}</div>
-        <div class="task-meta">ID: ${t.id} | Payload: ${t.payload}</div>
-        ${t.resultText ? `<div class="task-meta" style="color:var(--info)">Result: ${t.resultText}</div>` : ''}
-        ${t.claimedBy ? `<div class="task-meta">Claimed by: ${t.claimedBy}</div>` : ''}
-      </div>
-      <div style="display:flex;align-items:center;gap:0.5rem;">
-        <span class="task-status ${t.status}">${t.status}</span>
-        ${t.status === 'submitted' ? `
-          <button class="btn btn-success btn-sm" onclick="reviewTask('${t.id}','approve')">✓ Approve</button>
-          <button class="btn btn-danger btn-sm" onclick="reviewTask('${t.id}','reject')">✗ Reject</button>
-        ` : ''}
-      </div>
-    </div>
-  `).join('');
-}
-
-async function reviewTask(taskId, action) {
-  const result = await apiFetch(API + `/v1/tasks/${taskId}/${action}`, {
-    method: 'POST',
-    headers: authHeaders(),
-  });
-  showResponse('myTasksResponse', result);
-  listMyTasks();
-}
-
-// ========== OPEN TASKS ==========
-async function listOpenTasks() {
-  if (!activeSession) return alert('Activate a worker session first.');
-  const result = await apiFetch(API + '/v1/worker/tasks/open', {
-    headers: authHeaders(),
-  });
-  showResponse('openTasksResponse', result);
-  if (result.json && result.json.tasks) {
-    renderOpenTasks(result.json.tasks);
-  }
-}
-
-function renderOpenTasks(tasks) {
-  const el = document.getElementById('openTasksList');
-  if (!tasks.length) { el.innerHTML = '<p style="color:var(--muted)">No open tasks available.</p>'; return; }
-  el.innerHTML = tasks.map(t => `
-    <div class="task-item">
-      <div style="flex:1">
-        <div class="task-title">${t.title}</div>
-        <div class="task-meta">ID: ${t.id} | Payload: ${t.payload}</div>
-      </div>
-      <div style="display:flex;align-items:center;gap:0.5rem;">
-        <span class="task-status open">open</span>
-        <button class="btn btn-warning btn-sm" onclick="claimTask('${t.id}')">Claim</button>
-        <button class="btn btn-sm" style="background:var(--surface2);color:var(--text);" onclick="navigator.clipboard.writeText('${t.id}')">📋 Copy ID</button>
-      </div>
-    </div>
-  `).join('');
-}
-
-async function claimTask(taskId) {
-  const result = await apiFetch(API + `/v1/worker/tasks/${taskId}/claim`, {
-    method: 'POST',
-    headers: authHeaders(),
-  });
-  showResponse('openTasksResponse', result);
-  if (result.status < 300) {
-    // Show submit prompt
-    const text = prompt('Task claimed! Enter result text to submit (or cancel to submit later):');
-    if (text) {
-      await submitTask(taskId, text);
-    }
-  }
-}
-
-async function submitTask(taskId, resultText) {
-  const result = await apiFetch(API + `/v1/worker/tasks/${taskId}/submit`, {
-    method: 'POST',
-    headers: authHeaders(),
-    body: JSON.stringify({ resultText }),
-  });
-  showResponse('openTasksResponse', result);
-}
-
-// ========== MY CLAIMS ==========
-async function listMyClaims() {
-  if (!activeSession) return alert('Activate a worker session first.');
-  const result = await apiFetch(API + '/v1/worker/tasks/mine', {
-    headers: authHeaders(),
-  });
-  showResponse('myClaimsResponse', result);
-  if (result.json && result.json.tasks) {
-    renderMyClaims(result.json.tasks);
-  }
-}
-
-function renderMyClaims(tasks) {
-  const el = document.getElementById('myClaimsList');
-  if (!tasks.length) { el.innerHTML = '<p style="color:var(--muted)">No claimed or submitted tasks.</p>'; return; }
-  el.innerHTML = tasks.map(t => {
-    let actions = '';
-    if (t.status === 'claimed') {
-      actions = `<button class="btn btn-success btn-sm" onclick="promptSubmit('${t.id}')">📤 Submit Result</button>`;
-    }
-    return `
-      <div class="task-item">
-        <div style="flex:1">
-          <div class="task-title">${t.title}</div>
-          <div class="task-meta">ID: ${t.id} | Payload: ${t.payload}</div>
-          ${t.resultText ? `<div class="task-meta" style="color:var(--info)">Result: ${t.resultText}</div>` : ''}
-          ${t.claimDeadline ? `<div class="task-meta">Lease expires: ${new Date(t.claimDeadline).toLocaleTimeString()}</div>` : ''}
-        </div>
-        <div style="display:flex;align-items:center;gap:0.5rem;">
-          <span class="task-status ${t.status}">${t.status}</span>
-          ${actions}
-        </div>
-      </div>`;
-  }).join('');
-}
-
-async function promptSubmit(taskId) {
-  const text = prompt('Enter result text:');
-  if (!text) return;
-  const result = await apiFetch(API + `/v1/worker/tasks/${taskId}/submit`, {
-    method: 'POST',
-    headers: authHeaders(),
-    body: JSON.stringify({ resultText: text }),
-  });
-  showResponse('myClaimsResponse', result);
-  listMyClaims();
-}
-
-// ========== HEARTBEAT ==========
-let hbInterval = null;
-
-async function sendHeartbeat() {
-  if (!activeSession) return alert('Activate a worker session first.');
-  const result = await apiFetch(API + '/v1/worker/heartbeat', {
-    method: 'POST',
-    headers: authHeaders(),
-    body: '{}',
-  });
-  showResponse('heartbeatResponse', result);
-}
-
-function startAutoHeartbeat() {
-  if (hbInterval) return;
-  sendHeartbeat();
-  hbInterval = setInterval(sendHeartbeat, 10000);
-  document.getElementById('autoHbBtn').classList.add('hidden');
-  document.getElementById('stopHbBtn').classList.remove('hidden');
-}
-
-function stopAutoHeartbeat() {
-  clearInterval(hbInterval);
-  hbInterval = null;
-  document.getElementById('autoHbBtn').classList.remove('hidden');
-  document.getElementById('stopHbBtn').classList.add('hidden');
-}
-
-// ========== RACE DEMO ==========
-async function refreshRaceTasks() {
-  // Use first worker token to fetch open tasks
-  const workerSession = Object.values(sessions).find(s => s.user.role === 'worker');
-  if (!workerSession) return alert('Register a worker first.');
-  const result = await apiFetch(API + '/v1/worker/tasks/open', {
-    headers: { 'Authorization': 'Bearer ' + workerSession.token },
-  });
-  const sel = document.getElementById('raceTaskId');
-  if (result.json && result.json.tasks && result.json.tasks.length > 0) {
-    sel.innerHTML = result.json.tasks.map(t =>
-      `<option value="${t.id}">${t.title} — ${t.id.substring(0,8)}... (${t.status})</option>`
-    ).join('');
-  } else {
-    sel.innerHTML = '<option value="">No open tasks found</option>';
-  }
-}
-
-async function runRace() {
-  const token1 = document.getElementById('raceWorker1').value;
-  const token2 = document.getElementById('raceWorker2').value;
-  const taskId = document.getElementById('raceTaskId').value.trim();
-  if (!token1 || !token2) return alert('Register two workers first.');
-  if (!taskId) return alert('Enter a task ID.');
-
-  document.getElementById('raceResults').style.display = 'flex';
-  document.getElementById('raceResult1').innerHTML = 'Sending...';
-  document.getElementById('raceResult2').innerHTML = 'Sending...';
-
-  const [r1, r2] = await Promise.all([
-    apiFetch(API + `/v1/worker/tasks/${taskId}/claim`, {
-      method: 'POST',
-      headers: { 'Authorization': 'Bearer ' + token1 },
-    }),
-    apiFetch(API + `/v1/worker/tasks/${taskId}/claim`, {
-      method: 'POST',
-      headers: { 'Authorization': 'Bearer ' + token2 },
-    }),
-  ]);
-
-  const box1 = document.getElementById('raceResult1');
-  const box2 = document.getElementById('raceResult2');
-  box1.innerHTML = formatResponse(r1);
-  box2.innerHTML = formatResponse(r2);
-  box1.parentElement.className = 'race-col ' + (r1.status < 300 ? 'race-winner' : 'race-loser');
-  box2.parentElement.className = 'race-col ' + (r2.status < 300 ? 'race-winner' : 'race-loser');
-}
-
-// ========== LEASE EXPIRY ==========
-async function pollLeaseExpiry() {
-  const result = await apiFetch(`http://localhost:${PORTS.task}/debug/metrics`);
-  showResponse('leaseResponse', result);
-}
-
-// ========== METRICS ==========
-async function loadMetrics(service, btn) {
-  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
-  btn.classList.add('active');
-  const port = PORTS[service];
-  const result = await apiFetch(`http://localhost:${port}/debug/metrics`);
-  showResponse('metricsResponse', result);
-
-  const grid = document.getElementById('metricsGrid');
-  if (result.json && result.json.metrics) {
-    const m = result.json.metrics;
-    let cards = `
-      <div class="metric-card"><div class="value">${m.totalRequests}</div><div class="label">Total Requests</div></div>
-      <div class="metric-card"><div class="value">${m.inflightRequests}</div><div class="label">In-Flight</div></div>
-      <div class="metric-card"><div class="value">${m.uptime}</div><div class="label">Uptime</div></div>
-    `;
-    if (result.json.storeState) {
-      const s = result.json.storeState;
-      cards += `
-        <div class="metric-card"><div class="value">${s.usersTotal}</div><div class="label">Users</div></div>
-        <div class="metric-card"><div class="value">${s.tasksTotal}</div><div class="label">Tasks</div></div>
-        <div class="metric-card"><div class="value" style="color:var(--success)">${s.openTasks}</div><div class="label">Open</div></div>
-        <div class="metric-card"><div class="value" style="color:var(--warning)">${s.claimedTasks}</div><div class="label">Claimed</div></div>
-        <div class="metric-card"><div class="value" style="color:var(--info)">${s.submittedTasks}</div><div class="label">Submitted</div></div>
-        <div class="metric-card"><div class="value" style="color:var(--danger)">${s.expiredClaimLeases}</div><div class="label">Expired Leases</div></div>
-      `;
-    }
-    grid.innerHTML = cards;
-  } else {
-    grid.innerHTML = '';
-  }
-}
-
-// ========== SECURITY DEMO ==========
-async function securityNoToken() {
-  const result = await apiFetch(API + '/v1/worker/tasks/open');
-  showResponse('secNoTokenResp', result);
-}
-
-function updateSecuritySelects() {
-  const sel = document.getElementById('secRoleSession');
-  if (!sel) return;
-  sel.innerHTML = Object.entries(sessions).map(([email, s]) =>
-    `<option value="${email}">${email} (${s.user.role})</option>`
-  ).join('');
-}
-
-async function securityWrongRole() {
-  const sel = document.getElementById('secRoleSession');
-  const email = sel.value;
-  const session = sessions[email];
-  if (!session) return alert('Select a session first.');
-  // Worker → requester endpoint, or requester → worker endpoint
-  let url, method, body;
-  if (session.user.role === 'worker') {
-    url = API + '/v1/tasks';
-    method = 'POST';
-    body = JSON.stringify({ title: 'test', payload: 'test' });
-  } else {
-    url = API + '/v1/worker/tasks/open';
-    method = 'GET';
-    body = null;
-  }
-  const result = await apiFetch(url, {
-    method,
-    headers: {
-      'Content-Type': 'application/json',
-      'Authorization': 'Bearer ' + session.token,
-    },
-    ...(body ? { body } : {}),
-  });
-  showResponse('secWrongRoleResp', result);
-}
-
-async function securityBadInput() {
-  const result = await apiFetch(API + '/v1/requesters/register', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email: 'bad', password: '123' }),
-  });
-  showResponse('secBadInputResp', result);
-}
-
-// ========== LOAD TEST ==========
-let ltRunning = false;
-let ltAbort = null;
-let ltStats = { sent: 0, ok: 0, fail: 0, latencies: [], startTime: 0 };
-let ltChartData = [];
-
-async function startLoadTest() {
-  if (ltRunning) return;
-  const concurrency = parseInt(document.getElementById('ltConcurrency').value) || 20;
-  const duration = parseInt(document.getElementById('ltDuration').value) || 10;
-  const endpoint = document.getElementById('ltEndpoint').value;
-
-  ltRunning = true;
-  ltAbort = new AbortController();
-  ltStats = { sent: 0, ok: 0, fail: 0, latencies: [], startTime: performance.now() };
-  ltChartData = [];
-  document.getElementById('ltStartBtn').classList.add('hidden');
-  document.getElementById('ltStopBtn').classList.remove('hidden');
-
-  let url, headers;
-  if (endpoint === 'healthz') {
-    url = API + '/healthz';
-    headers = {};
-  } else if (endpoint === 'open-tasks') {
-    const ws = Object.values(sessions).find(s => s.user.role === 'worker');
-    if (!ws) { stopLoadTest(); alert('Register a worker first.'); return; }
-    url = API + '/v1/worker/tasks/open';
-    headers = { 'Authorization': 'Bearer ' + ws.token };
-  } else {
-    const rs = Object.values(sessions).find(s => s.user.role === 'requester');
-    if (!rs) { stopLoadTest(); alert('Register a requester first.'); return; }
-    url = API + '/v1/tasks/mine';
-    headers = { 'Authorization': 'Bearer ' + rs.token };
-  }
-
-  const endTime = Date.now() + duration * 1000;
-  const chartInterval = setInterval(() => {
-    const elapsed = (performance.now() - ltStats.startTime) / 1000;
-    const rps = elapsed > 0 ? (ltStats.sent / elapsed).toFixed(1) : 0;
-    ltChartData.push(parseFloat(rps));
-    drawLtChart();
-    updateLtDisplay();
-  }, 1000);
-
-  let lastDisplayUpdate = 0;
-  async function fireRequest() {
-    while (ltRunning && Date.now() < endTime) {
-      const t0 = performance.now();
-      ltStats.sent++;
-      try {
-        const resp = await fetch(url, { headers, signal: ltAbort.signal });
-        const lat = performance.now() - t0;
-        ltStats.latencies.push(lat);
-        if (resp.ok) ltStats.ok++; else ltStats.fail++;
-      } catch(e) {
-        if (e.name === 'AbortError') break;
-        ltStats.fail++;
-      }
-      // Throttled display update (every 200ms for smooth counters)
-      const now = performance.now();
-      if (now - lastDisplayUpdate > 200) {
-        lastDisplayUpdate = now;
-        updateLtDisplay();
-      }
-    }
-  }
-
-  const workers = [];
-  for (let i = 0; i < concurrency; i++) {
-    workers.push(fireRequest());
-  }
-  await Promise.all(workers);
-
-  clearInterval(chartInterval);
-  ltRunning = false;
-  updateLtDisplay();
-  drawLtChart();
-  document.getElementById('ltStartBtn').classList.remove('hidden');
-  document.getElementById('ltStopBtn').classList.add('hidden');
-  loadLtGatewayMetrics();
-}
-
-function stopLoadTest() {
-  ltRunning = false;
-  if (ltAbort) ltAbort.abort();
-  document.getElementById('ltStartBtn').classList.remove('hidden');
-  document.getElementById('ltStopBtn').classList.add('hidden');
-}
-
-function updateLtDisplay() {
-  const elapsed = (performance.now() - ltStats.startTime) / 1000;
-  const avgLat = ltStats.latencies.length > 0
-    ? (ltStats.latencies.reduce((a,b) => a+b, 0) / ltStats.latencies.length).toFixed(0)
-    : 0;
-  const rps = elapsed > 0 ? (ltStats.sent / elapsed).toFixed(1) : 0;
-  document.getElementById('ltSent').textContent = ltStats.sent;
-  document.getElementById('ltOk').textContent = ltStats.ok;
-  document.getElementById('ltFail').textContent = ltStats.fail;
-  document.getElementById('ltAvg').textContent = avgLat;
-  document.getElementById('ltRps').textContent = rps;
-  document.getElementById('ltElapsed').textContent = elapsed.toFixed(1) + 's';
-}
-
-function drawLtChart() {
-  const canvas = document.getElementById('ltChart');
-  const ctx = canvas.getContext('2d');
-  const dpr = window.devicePixelRatio || 1;
-  const rect = canvas.getBoundingClientRect();
-  canvas.width = rect.width * dpr;
-  canvas.height = rect.height * dpr;
-  ctx.scale(dpr, dpr);
-  const w = rect.width;
-  const h = rect.height;
-  ctx.clearRect(0, 0, w, h);
-
-  if (ltChartData.length < 2) return;
-
-  const maxVal = Math.max(...ltChartData, 1);
-  const padding = { top: 10, right: 10, bottom: 25, left: 45 };
-  const plotW = w - padding.left - padding.right;
-  const plotH = h - padding.top - padding.bottom;
-
-  // Grid lines
-  ctx.strokeStyle = '#2e3348';
-  ctx.lineWidth = 1;
-  for (let i = 0; i <= 4; i++) {
-    const y = padding.top + (plotH / 4) * i;
-    ctx.beginPath();
-    ctx.moveTo(padding.left, y);
-    ctx.lineTo(w - padding.right, y);
-    ctx.stroke();
-    ctx.fillStyle = '#8b8fa7';
-    ctx.font = '10px sans-serif';
-    ctx.textAlign = 'right';
-    ctx.fillText(Math.round(maxVal - (maxVal / 4) * i), padding.left - 5, y + 3);
-  }
-
-  // X-axis labels
-  ctx.fillStyle = '#8b8fa7';
-  ctx.textAlign = 'center';
-  for (let i = 0; i < ltChartData.length; i += Math.max(1, Math.floor(ltChartData.length / 10))) {
-    const x = padding.left + (i / (ltChartData.length - 1)) * plotW;
-    ctx.fillText(i + 's', x, h - 5);
-  }
-
-  // Line
-  ctx.beginPath();
-  ctx.strokeStyle = '#6c5ce7';
-  ctx.lineWidth = 2;
-  ltChartData.forEach((val, i) => {
-    const x = padding.left + (i / (ltChartData.length - 1)) * plotW;
-    const y = padding.top + plotH - (val / maxVal) * plotH;
-    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-  });
-  ctx.stroke();
-
-  // Fill
-  const lastX = padding.left + plotW;
-  const lastY = padding.top + plotH - (ltChartData[ltChartData.length - 1] / maxVal) * plotH;
-  ctx.lineTo(lastX, padding.top + plotH);
-  ctx.lineTo(padding.left, padding.top + plotH);
-  ctx.closePath();
-  ctx.fillStyle = 'rgba(108, 92, 231, 0.1)';
-  ctx.fill();
-}
-
-async function loadLtGatewayMetrics() {
-  const result = await apiFetch(API + '/debug/metrics');
-  showResponse('ltGatewayMetrics', result);
-}
-
-// ========== HEALTH CHECK ==========
-async function checkHealth() {
-  try {
-    const resp = await fetch(API + '/healthz');
-    const dot = document.getElementById('healthDot');
-    const label = document.getElementById('healthLabel');
-    if (resp.ok) {
-      dot.className = 'status-dot on';
-      label.textContent = 'Gateway online';
-    } else {
-      dot.className = 'status-dot off';
-      label.textContent = 'Gateway error';
-    }
-  } catch(e) {
-    document.getElementById('healthDot').className = 'status-dot off';
-    document.getElementById('healthLabel').textContent = 'Gateway offline';
-  }
-}
-
-// ========== INIT ==========
-loadSessions();
-updateSessionDisplays();
-checkHealth();
-setInterval(checkHealth, 10000);
-</script>
-
+  <script src="./js/app.js"></script>
 </body>
 </html>

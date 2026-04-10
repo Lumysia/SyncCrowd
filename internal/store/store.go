@@ -144,6 +144,46 @@ func (store *Store) ListWorkerTasks(ctx context.Context, workerID string) ([]mod
 	return scanTasks(rows)
 }
 
+func (store *Store) ListActiveWorkers(ctx context.Context, activeWithin time.Duration) ([]model.WorkerSummary, error) {
+	rows, err := store.pool.Query(ctx, `
+		SELECT
+			u.id,
+			u.email,
+			u.last_heartbeat_at,
+			COUNT(*) FILTER (WHERE t.status = $2) AS claimed_tasks,
+			COUNT(*) FILTER (WHERE t.status = $3) AS submitted_tasks,
+			COUNT(*) FILTER (WHERE t.status IN ($4, $5)) AS completed_tasks
+		FROM users u
+		LEFT JOIN tasks t ON t.claimed_by = u.id
+		WHERE u.role = $1
+		  AND u.last_heartbeat_at IS NOT NULL
+		  AND u.last_heartbeat_at >= NOW() - $6::interval
+		GROUP BY u.id, u.email, u.last_heartbeat_at
+		ORDER BY u.last_heartbeat_at DESC, u.email ASC
+	`, model.RoleWorker, model.TaskStatusClaimed, model.TaskStatusSubmitted, model.TaskStatusApproved, model.TaskStatusRejected, durationToInterval(activeWithin))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	workers := make([]model.WorkerSummary, 0)
+	for rows.Next() {
+		var worker model.WorkerSummary
+		if err := rows.Scan(
+			&worker.ID,
+			&worker.Email,
+			&worker.LastHeartbeatAt,
+			&worker.ClaimedTasks,
+			&worker.SubmittedTasks,
+			&worker.CompletedTasks,
+		); err != nil {
+			return nil, err
+		}
+		workers = append(workers, worker)
+	}
+	return workers, rows.Err()
+}
+
 func (store *Store) ClaimTask(ctx context.Context, taskID string, workerID string, leaseDuration time.Duration) (model.Task, error) {
 	row := store.pool.QueryRow(ctx, `
 		UPDATE tasks
@@ -158,6 +198,34 @@ func (store *Store) ClaimTask(ctx context.Context, taskID string, workerID strin
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return model.Task{}, ErrConflict
+		}
+		return model.Task{}, err
+	}
+	return task, nil
+}
+
+func (store *Store) ClaimNextOpenTask(ctx context.Context, workerID string, leaseDuration time.Duration) (model.Task, error) {
+	row := store.pool.QueryRow(ctx, `
+		WITH next_task AS (
+			SELECT id
+			FROM tasks
+			WHERE status = $1
+			ORDER BY created_at ASC
+			LIMIT 1
+			FOR UPDATE SKIP LOCKED
+		)
+		UPDATE tasks
+		SET status = $2,
+		    claimed_by = $3,
+		    claim_deadline = NOW() + $4::interval,
+		    updated_at = NOW()
+		WHERE id = (SELECT id FROM next_task)
+		RETURNING id, requester_id, claimed_by, title, payload, result_text, status, claim_deadline, created_at, updated_at, submitted_at, reviewed_at
+	`, model.TaskStatusOpen, model.TaskStatusClaimed, workerID, durationToInterval(leaseDuration))
+	task, err := scanTask(row)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return model.Task{}, ErrNotFound
 		}
 		return model.Task{}, err
 	}

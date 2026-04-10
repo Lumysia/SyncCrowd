@@ -44,3 +44,12 @@ type Session struct {
 	Token string `json:"token"`
 	User  User   `json:"user"`
 }
+
+type WorkerSummary struct {
+	ID              string     `json:"id"`
+	Email           string     `json:"email"`
+	LastHeartbeatAt *time.Time `json:"lastHeartbeatAt,omitempty"`
+	ClaimedTasks    int        `json:"claimedTasks"`
+	SubmittedTasks  int        `json:"submittedTasks"`
+	CompletedTasks  int        `json:"completedTasks"`
+}

@@ -71,6 +71,8 @@ func (service *Service) Routes() http.Handler {
 	mux.HandleFunc("POST /v1/requesters/login", service.handleLogin(model.RoleRequester))
 	mux.HandleFunc("POST /v1/workers/register", service.handleRegister(model.RoleWorker))
 	mux.HandleFunc("POST /v1/workers/login", service.handleLogin(model.RoleWorker))
+	mux.HandleFunc("GET /v1/demo/workers", service.handleListDemoWorkers)
+	mux.HandleFunc("GET /v1/demo/workers/", service.handleGetDemoWorkerTasks)
 	mux.Handle("POST /v1/tasks", service.requireRole(model.RoleRequester, http.HandlerFunc(service.handleCreateTask)))
 	mux.Handle("GET /v1/tasks/mine", service.requireRole(model.RoleRequester, http.HandlerFunc(service.handleListRequesterTasks)))
 	mux.Handle("POST /v1/tasks/", service.requireRole(model.RoleRequester, http.HandlerFunc(service.handleTaskReview)))
@@ -185,6 +187,42 @@ func (service *Service) handleTaskReview(writer http.ResponseWriter, request *ht
 		return
 	}
 	writeForwardedResponse(writer, response)
+}
+
+func (service *Service) handleListDemoWorkers(writer http.ResponseWriter, request *http.Request) {
+	workers, err := service.store.ListActiveWorkers(request.Context(), service.config.WorkerActivityWindow)
+	if err != nil {
+		httpx.WriteError(writer, http.StatusServiceUnavailable, "database unavailable")
+		return
+	}
+	httpx.WriteJSON(writer, http.StatusOK, map[string]any{"workers": workers, "activeWindow": service.config.WorkerActivityWindow.String()})
+}
+
+func (service *Service) handleGetDemoWorkerTasks(writer http.ResponseWriter, request *http.Request) {
+	workerID, ok := demoWorkerPathInfo(request.URL.Path)
+	if !ok {
+		http.NotFound(writer, request)
+		return
+	}
+	worker, err := service.store.FindUserByID(request.Context(), workerID)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			http.NotFound(writer, request)
+			return
+		}
+		httpx.WriteError(writer, http.StatusServiceUnavailable, "database unavailable")
+		return
+	}
+	if worker.Role != model.RoleWorker {
+		http.NotFound(writer, request)
+		return
+	}
+	tasks, err := service.store.ListWorkerTasks(request.Context(), workerID)
+	if err != nil {
+		httpx.WriteError(writer, http.StatusServiceUnavailable, "database unavailable")
+		return
+	}
+	httpx.WriteJSON(writer, http.StatusOK, map[string]any{"worker": worker, "tasks": tasks})
 }
 
 func (service *Service) handleListOpenTasks(writer http.ResponseWriter, request *http.Request) {
@@ -384,6 +422,15 @@ func taskActionFromPath(path string, prefix string) (string, string, bool) {
 		return "", "", false
 	}
 	return parts[0], parts[1], true
+}
+
+func demoWorkerPathInfo(path string) (string, bool) {
+	trimmed := strings.TrimPrefix(path, "/v1/demo/workers/")
+	parts := strings.Split(strings.Trim(trimmed, "/"), "/")
+	if len(parts) != 1 || parts[0] == "" {
+		return "", false
+	}
+	return parts[0], true
 }
 
 func writeForwardedResponse(writer http.ResponseWriter, response *http.Response) {

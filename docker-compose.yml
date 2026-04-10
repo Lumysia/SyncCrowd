@@ -1,4 +1,18 @@
 services:
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    ports:
+      - "8088:80"
+    depends_on:
+      gateway:
+        condition: service_started
+      task-service:
+        condition: service_started
+      worker-service:
+        condition: service_started
+
   postgres:
     image: postgres:17
     environment:
@@ -90,6 +104,23 @@ services:
       JWT_SECRET: syncrowd-development-secret
       SERVICE_SHARED_SECRET: syncrowd-internal-secret
       REAPER_INTERVAL: 5s
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  dispatcher:
+    build:
+      context: .
+      args:
+        SERVICE_NAME: dispatcher
+    environment:
+      SERVICE_NAME: dispatcher
+      DATABASE_URL: postgres://syncrowd:syncrowd@postgres:5432/syncrowd?sslmode=disable
+      JWT_SECRET: syncrowd-development-secret
+      SERVICE_SHARED_SECRET: syncrowd-internal-secret
+      CLAIM_LEASE_DURATION: 30s
+      DISPATCHER_INTERVAL: 3s
+      WORKER_ACTIVITY_WINDOW: 45s
     depends_on:
       postgres:
         condition: service_healthy
